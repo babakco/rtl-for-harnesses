@@ -1,0 +1,126 @@
+/* FBF-RTL-HOSTED-V1
+   ============================================================
+   Freebuff Desktop (0.0.196+) — RTL + Vazirmatn for the HOSTED workspace.
+
+   Since the hosted-workspace rewrite, the chat UI is NOT served from
+   Contents/Resources/orchestrator/ui (that is only the sign-in/splash shell).
+   The real UI is a Next.js app loaded from https://freebuff.com in a separate
+   BrowserWindow. This stylesheet is injected into that window by
+   electron/hosted-workspace.cjs (see patch.sh), via webContents.insertCSS().
+
+   Rules:
+     - any Persian/Arabic block -> RTL + right aligned
+     - code / terminal / editor stays LTR
+     - Persian/Arabic glyphs use Vazirmatn; Latin keeps Desktop Google Sans
+   The font is embedded as a data: URL (__FBF_FONT_DATA__) because the hosted
+   page is an https origin and cannot read a file:// asset.
+   ============================================================ */
+
+@font-face {
+  font-family: Vazirmatn;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url(__FBF_FONT_DATA__) format("woff2-variations");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-089F, U+08A0-08FF,
+    U+FB50-FDFF, U+FE70-FEFF, U+200C-200F, U+202B, U+202E, U+25CC;
+}
+
+/* Font aliases: the hosted bundle hard-codes `"Desktop Google Sans"` (and
+   occasionally "Freebuff Outfit" / "DM Mono") on most text rules, and that
+   family ships no Arabic subset. Declaring the same family name with an
+   Arabic-only unicode-range makes every such rule fall through to Vazirmatn
+   for Persian glyphs without touching the app's own rules. */
+@font-face {
+  font-family: "Desktop Google Sans";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url(__FBF_FONT_DATA__) format("woff2-variations");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-089F, U+08A0-08FF,
+    U+FB50-FDFF, U+FE70-FEFF, U+200C-200F, U+202B, U+202E, U+25CC;
+}
+@font-face {
+  font-family: "Desktop Google Sans";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url(__FBF_FONT_DATA__) format("woff2-variations");
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-089F, U+08A0-08FF,
+    U+FB50-FDFF, U+FE70-FEFF, U+200C-200F, U+202B, U+202E, U+25CC;
+}
+/* Persian/Arabic glyphs everywhere, including mono/code contexts. */
+:root {
+  --font-sans: "Desktop Google Sans", "Google Sans", Vazirmatn, system-ui,
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, Vazirmatn,
+    monospace;
+}
+
+pre,
+code,
+kbd,
+samp,
+textarea,
+.xterm,
+.cm-editor,
+.cm-content,
+.thread-body pre,
+.thread-body code {
+  font-family: "DM Mono", ui-monospace, SFMono-Regular, Menlo, Vazirmatn,
+    monospace;
+}
+
+/* Code must never be reordered by an ancestor's RTL. */
+pre,
+code,
+kbd,
+samp,
+.xterm,
+.cm-editor,
+.cm-line,
+.md-pre,
+.md-inline,
+.md-code,
+.thread-body pre,
+.thread-body code {
+  direction: ltr !important;
+  text-align: left !important;
+  unicode-bidi: isolate;
+}
+
+/* Blocks flagged by the injected rtl.js. !important because the hosted bundle
+   sets text-align per component with high specificity.
+   The font-family override is also !important: the alias @font-face above is
+   injected before the app's own stylesheet chunks, so the app's "Desktop
+   Google Sans" faces (which carry no Arabic glyphs) win the cascade and Persian
+   falls back to Times. Forcing the Vazirmatn-first stack on RTL blocks makes
+   the Arabic shaping deterministic. Latin text inside those blocks is rare
+   (mixed lines) and Vazirmatn renders it correctly. */
+[data-fbf-rtl="1"],
+[dir="rtl"] {
+  direction: rtl !important;
+  text-align: right !important;
+  unicode-bidi: isolate;
+  font-family: Vazirmatn, "Desktop Google Sans", "Google Sans", system-ui,
+    -apple-system, "Segoe UI", Arial, sans-serif !important;
+}
+
+/* The composer is a contentEditable div; keep its caret behaviour intact and
+   only flip direction when it holds Persian text (rtl.js sets [dir] there). */
+.composer-input[dir="rtl"],
+[data-composer-input][dir="rtl"] {
+  direction: rtl !important;
+  text-align: right !important;
+  unicode-bidi: plaintext;
+}
+
+/* Sidebar / tab titles are single-line; right-align is correct for Persian but
+   they must not stretch, so only flip direction (no width changes). */
+.sidebar-thread-title[dir="rtl"],
+.tab-title[dir="rtl"],
+.sidebar-project-name[dir="rtl"] {
+  direction: rtl !important;
+  text-align: right !important;
+  unicode-bidi: isolate;
+}

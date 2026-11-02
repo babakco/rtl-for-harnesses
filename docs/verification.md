@@ -140,7 +140,7 @@ Cursor اعمال شد؛ هارنس‌های قدیمی‌تر که هنوز `fl
 | هارنس | شمار تست | نتیجه |
 |---|---|---|
 | `zcode` | ۹ | pass |
-| `freebuff` | ۲۶ | pass |
+| `freebuff` | ۳۰ | pass (۲۶ قاعدهٔ جهت + ۴ آزمون asar) |
 | `codex` | ۸۲ | pass |
 | `antigravity` | ۱۹ | pass |
 | `cursor` | ۶ | pass |

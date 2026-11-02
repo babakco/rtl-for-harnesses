@@ -12,11 +12,20 @@
 #     readable right-to-left), even if the sentence starts with English words.
 #   - Pure-English blocks and code/terminal stay LTR. Layout stays LTR.
 #   - Persian/Arabic glyphs use the bundled Vazirmatn variable font
-#     (English keeps using Inter).
+#     (Latin keeps the app's own UI font).
+#
+# TWO UI LAYERS (since 0.0.196):
+#   1. Local shell — Contents/Resources/orchestrator/ui (splash / sign-in).
+#   2. Hosted workspace — the chat UI is a Next.js app loaded from
+#      https://freebuff.com in a separate BrowserWindow. A hook is installed in
+#      app.asar (electron/hosted-workspace.cjs) and injects
+#      Contents/Resources/rtl-inject/{patch.css,rtl.js} into every hosted
+#      document (insertCSS + executeJavaScript on dom-ready). Patching ui/*
+#      alone does NOT reach the chat UI.
 #
 # It survives app updates: each release re-hashes asset filenames
 # (ui/assets/index-*.css), so we re-locate files every run instead of
-# hard-coding filenames. The RTL copy gets its own bundle identifier
+# hard-coding them. The RTL copy gets its own bundle identifier
 # (com.freebuff.desktop.rtl), display name (Freebuff-RTL) and updater cache
 # dir, and is re-signed ad-hoc (preserving entitlements) so macOS does not
 # flag it as "damaged". Backups (*.patchbak) are created from the pristine
@@ -374,9 +383,49 @@ if [[ -n "$INDEX" ]]; then
   echo "Patched $INDEX (injected rtl.js script tag)"
 fi
 
+# --- 8b. Hosted-workspace injection (0.0.196+) -------------------------------
+# The chat UI is no longer served from orchestrator/ui: it is a Next.js app
+# loaded from https://freebuff.com in a separate BrowserWindow created by
+# electron/hosted-workspace.cjs. Patch that file inside app.asar so every
+# hosted document receives the hosted stylesheet + rtl.js.
+HOSTED_CSS_SRC="$SCRIPT_DIR/hosted.patch.css"
+HOSTED_PATCHER="$SCRIPT_DIR/patch-hosted.mjs"
+ASAR="$TARGET_DIR/Contents/Resources/app.asar"
+HOSTED_OK=0
+if [[ -f "$ASAR" && -f "$HOSTED_PATCHER" && -f "$HOSTED_CSS_SRC" ]]; then
+  INJECT_DIR="$TARGET_DIR/Contents/Resources/rtl-inject"
+  mkdir -p "$INJECT_DIR"
+
+  # Embed the font as a data: URL — the hosted page is an https origin and
+  # cannot load a file:// asset.
+  FONT_DATA="data:font/woff2;base64,$(base64 -i "$FONT_SRC" | tr -d '\n')"
+  python3 - "$HOSTED_CSS_SRC" "$INJECT_DIR/patch.css" "$FONT_DATA" <<'PY'
+import sys, pathlib
+src = pathlib.Path(sys.argv[1]).read_text()
+out = pathlib.Path(sys.argv[2])
+data = sys.argv[3]
+out.write_text(src.replace('__FBF_FONT_DATA__', data))
+print(f"Built hosted CSS ({len(src)} -> {out.stat().st_size} bytes)")
+PY
+  cp "$PATCH_JS" "$INJECT_DIR/rtl.js"
+  echo "Installed hosted payload -> $INJECT_DIR"
+
+  # Rewrite app.asar in place (rebuilt in-process; no npx/network needed).
+  if node "$HOSTED_PATCHER" "$ASAR"; then
+    HOSTED_OK=1
+  else
+    echo "WARN: hosted-workspace injection failed; the chat UI will stay LTR." >&2
+  fi
+else
+  echo "NOTE: no app.asar / hosted patcher here (pre-0.0.196 layout); ui/ patch only."
+fi
+
 # --- 9. macOS quarantine sanity on shipped files ----------------------------
 xattr -dr com.apple.quarantine "$FONT_DST" 2>/dev/null || true
 xattr -dr com.apple.quarantine "$JS_DST" 2>/dev/null || true
+if [[ "$HOSTED_OK" -eq 1 ]]; then
+  xattr -dr com.apple.quarantine "$INJECT_DIR" 2>/dev/null || true
+fi
 
 # --- 9b. Re-sign the bundle so macOS does NOT flag it as "damaged" -----------
 # Modifying bundle files (CSS/JS/index.html) breaks a valid code signature's
@@ -436,10 +485,17 @@ if [[ "$RELAUNCH" -eq 1 ]]; then
     css_ok=$(curl -s "http://127.0.0.1:$PORT/assets/$CSS_NAME" | grep -c Vazirmatn || true)
     js_code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$PORT/assets/rtl.js" || true)
     html_ok=$(curl -s "http://127.0.0.1:$PORT/index.html" | grep -c 'assets/rtl.js' || true)
-    echo "Verify: CSS Vazirmatn refs=$css_ok (expect >=1)"
-    echo "Verify: rtl.js HTTP=$js_code (expect 200)"
-    echo "Verify: index.html rtl.js refs=$html_ok (expect >=1)"
-    if [[ "$css_ok" -ge 1 && "$js_code" == "200" && "$html_ok" -ge 1 ]]; then
+    echo "Verify: shell CSS Vazirmatn refs=$css_ok (expect >=1)"
+    echo "Verify: shell rtl.js HTTP=$js_code (expect 200)"
+    echo "Verify: shell index.html rtl.js refs=$html_ok (expect >=1)"
+    hosted_ok=0
+    if [[ "$HOSTED_OK" -eq 1 && -f "$INJECT_DIR/patch.css" && -f "$INJECT_DIR/rtl.js" ]]; then
+      hosted_ok=1
+      echo "Verify: hosted payload present ($(wc -c < "$INJECT_DIR/patch.css" | tr -d ' ') bytes CSS)"
+    else
+      echo "Verify: hosted payload MISSING (chat UI will stay LTR)"
+    fi
+    if [[ "$css_ok" -ge 1 && "$js_code" == "200" && "$html_ok" -ge 1 && "$hosted_ok" -eq 1 ]]; then
       echo "ALL CHECKS PASSED."
     else
       echo "SOME CHECKS FAILED — see above. Check the app is running."

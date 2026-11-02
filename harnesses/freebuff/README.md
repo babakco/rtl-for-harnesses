@@ -6,9 +6,25 @@
 
 - برنامهٔ اصلی: `/Applications/Freebuff.app`
 - خروجی RTL: `/Applications/Freebuff-RTL.app`
-- روش: `electron-asar`
+- روش: `electron-asar` + تزریق در پنجرهٔ میزبان
 - پروفایل: `مشترک با برنامهٔ اصلی (هم‌زمان اجرا نکنید)`
-- وضعیت در این مخزن: نسخهٔ مستند: 0.0.184؛ آخرین تأیید در این مخزن: هنوز انجام نشده
+- وضعیت در این مخزن: نسخهٔ مستند: 0.0.196؛ آخرین تأیید در این مخزن: 0.0.196
+
+### نکتهٔ مهم معماری (0.0.196+)
+
+از نسخهٔ 0.0.196 رابط چت دیگر از `Contents/Resources/orchestrator/ui` سرو
+نمی‌شود؛ آن پوشه فقط پوستهٔ splash/ورود است. UI واقعی یک وب‌اپ Next.js است که
+از `https://freebuff.com` در یک `BrowserWindow` جدا (hosted workspace) لود
+می‌شود. بنابراین این هارنس دو کار انجام می‌دهد:
+
+1. پوستهٔ محلی (`orchestrator/ui`) را مثل قبل پچ می‌کند (صفحهٔ ورود/splash).
+2. فایل `electron/hosted-workspace.cjs` را **داخل `app.asar`** پچ می‌کند تا هر
+   سند hosted، استایل و `rtl.js` را از `Contents/Resources/rtl-inject/` دریافت
+   کند (`webContents.insertCSS` + `executeJavaScript` روی `dom-ready`).
+
+بازنویسی `app.asar` درون‌فرآیندی انجام می‌شود (`patch/patch-hosted.mjs`) و به
+`npx`/شبکه نیاز ندارد. هدر asar باید ۴ بایتی align شود؛ این در اسکریپت رعایت
+شده و خرابی آن باعث می‌شود پنجرهٔ hosted اصلاً باز نشود.
 
 ## پیش‌نیازها
 
@@ -47,11 +63,30 @@ bash patch/patch.sh
 plutil -extract CFBundleShortVersionString raw -o - "/Applications/Freebuff-RTL.app/Contents/Info.plist"
 ```
 
+برای بررسی پچ hosted (مهم‌ترین بخش در 0.0.196+):
+
+```bash
+# payload باید وجود داشته باشد
+ls -l "/Applications/Freebuff-RTL.app/Contents/Resources/rtl-inject/"
+
+# hook باید داخل app.asar باشد
+node -e '
+const fs=require("fs");
+const b=fs.readFileSync("/Applications/Freebuff-RTL.app/Contents/Resources/app.asar");
+const hs=b.readUInt32LE(4), jl=b.readUInt32LE(12);
+const h=JSON.parse(b.toString("utf8",16,16+jl));
+console.log(h.files.electron.files["hosted-workspace.cjs"].size);
+'
+grep -a -c "FBF-RTL-INJECT" "/Applications/Freebuff-RTL.app/Contents/Resources/app.asar"
+```
+
 ## تست
 
 ```bash
 ./rtl-harness test freebuff
 ```
+
+`patch/rtl.test.js` قواعد جهت را روی DOM شبیه‌سازی‌شده تست می‌کند (۲۶ آزمون).
 
 ## اجرا
 
@@ -73,9 +108,19 @@ open "/Applications/Freebuff-RTL.app"
 
 **پروفایل مشترک:** هم‌زمان با برنامهٔ اصلی اجرا نکنید؛ دو instance می‌توانند داده یا قفل فایل را خراب کنند.
 
+**بعد از هر آپدیت برنامهٔ اصلی، build را دوباره اجرا کنید.** `app.asar` نسخهٔ
+جدید، hook قدیمی را ندارد و پچ hosted از بین می‌رود؛ اسکریپت هر بار از نسخهٔ
+اصلی بازسازی می‌کند.
+
 ## فایل‌ها
 
-- `patch/patch.sh` — نقطهٔ ورود
+- `patch/patch.sh` — نقطهٔ ورود (پوستهٔ محلی + تزریق hosted)
+- `patch/patch.css` — استایل پوستهٔ محلی (splash/ورود)
+- `patch/hosted.patch.css` — استایل پنجرهٔ hosted؛ فونت به‌صورت `data:` جایگزین می‌شود
+- `patch/rtl.js` — منطق جهت متن (برای هر دو پنجره)
+- `patch/patch-hosted.mjs` — بازنویسی `app.asar` و نصب hook در `hosted-workspace.cjs`
+- `patch/rtl.test.js` — آزمون‌های رگرسیون قواعد جهت
+- `patch/assets/vazirmatn-wght.woff2` — فونت وزیرمتن
 - `docs/reference.md` — مستندات اصلی (پاکسازی‌شده)
 - `README.md` — همین راهنما
 

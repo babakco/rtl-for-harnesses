@@ -2,7 +2,22 @@
 
 Patch that adds **Persian/Arabic RTL text rendering** to the Freebuff Desktop GUI
 and makes **Farsi/Arabic glyphs render with the Vazirmatn** variable font.
-English/Latin keeps using the built-in Inter font. **The overall app layout stays LTR.**
+English/Latin keeps using the app's UI font. **The overall app layout stays LTR.**
+
+> **Architecture change (0.0.196+).** The chat UI is no longer served from
+> `Contents/Resources/orchestrator/ui`. That folder now holds only the
+> sign-in/splash shell. The real UI is a Next.js web app loaded from
+> `https://freebuff.com` in a **separate BrowserWindow** (the "hosted
+> workspace"), created by `electron/hosted-workspace.cjs` with its own session
+> partition and preload. A patch that only rewrites `ui/assets/*.css` therefore
+> has **no effect on the chat UI** — it only styles the splash screen.
+>
+> The harness now patches both:
+> 1. the local shell (splash/sign-in), as before;
+> 2. `electron/hosted-workspace.cjs` **inside `app.asar`**, adding a hook that
+>    injects `Contents/Resources/rtl-inject/patch.css` (via
+>    `webContents.insertCSS`) and `rtl-inject/rtl.js` (via
+>    `executeJavaScript`) on every hosted document's `dom-ready`.
 
 ## 🖥️ Two editions side by side
 
@@ -66,15 +81,17 @@ Direction rule (per text block):
 > now `FBF-RTL-PATCH-V5`, and `patch.sh` recognises any `FBF-RTL-PATCH-V*`
 > prefix so an older generation is stripped instead of stacked.
 
-- Applied version: **Freebuff Desktop 0.0.169** (`@codebuff/freebuff-desktop`, Electron + Bun orchestrator)
-- Patch date: Sep 2026 (clone workflow: original + `Freebuff-RTL.app`)
-- Previous patch generations: V2 for 0.0.86–0.0.128 (Inter fonts,
+- Applied version: **Freebuff Desktop 0.0.196** (`@codebuff/freebuff-desktop`, Electron + Bun orchestrator)
+- Patch date: Nov 2026 (clone workflow: original + `Freebuff-RTL.app`)
+- Patch generations: V2 for 0.0.86–0.0.128 (Inter fonts,
   textarea composer); V3 for 0.0.146–0.0.156 (Google Sans + DM Mono +
   Outfit fonts, contentEditable composer); V4 for 0.0.161 (questions +
-  to-do list). Current generation: **V5** — adds the generic layer, so the
-  patch no longer needs to track new UI classes. Marker
-  `FBF-RTL-PATCH-V5`; `patch.sh` detects any `FBF-RTL-PATCH-V*` for
-  dirty/normalize checks.
+  to-do list); V5 (local shell only) adds the generic text-node layer so
+  selectors stop tracking class churn; **V6 (0.0.196+) — hosted workspace**:
+  the chat UI moved to `https://freebuff.com` in a separate window, so the patch
+  moved from `ui/*.css` to an `app.asar` hook plus an `rtl-inject/` payload.
+  The local-shell CSS keeps marker `FBF-RTL-PATCH-V5`; `patch.sh` detects any
+  `FBF-RTL-PATCH-V*` for dirty/normalize checks.
 - Author/user decision: "فقط متن RTL، چیدمان LTR" + "فقط متن فارسی/عربی با Vazirmatn"
 
 ---
@@ -104,41 +121,55 @@ available but NOT recommended: `bash patch/patch.sh --in-place [--force] [--rela
 
 ## ✅ Verifying the patch worked
 
-The built CSS is served by the Bun orchestrator over local HTTP (port varies).
-With Freebuff running:
+**Local shell** (splash/sign-in) — the built CSS is served by the Bun
+orchestrator over local HTTP (port varies). This does **not** prove the chat UI
+is patched on 0.0.196+.
 
 ```bash
 UI=/Applications/Freebuff-RTL.app/Contents/Resources/orchestrator/ui
 PORT=$(lsof -nP -iTCP -sTCP:LISTEN | awk '/bun/{print $9}' | sed 's/.*://' | head -1)
 CSS=$(basename "$(ls "$UI"/assets/index-*.css | head -1)")
-curl -s "http://127.0.0.1:$PORT/assets/$CSS" | grep -c Vazirmatn   # expect >= 1 (18 on 0.0.169)
+curl -s "http://127.0.0.1:$PORT/assets/$CSS" | grep -c Vazirmatn   # expect >= 1
 curl -s -o /dev/null -w "%{http_code} %{size_download}\n" \
   "http://127.0.0.1:$PORT/assets/vazirmatn-wght.woff2"           # expect 200 111152
 curl -s -o /dev/null -w "%{http_code}\n" \
   "http://127.0.0.1:$PORT/assets/rtl.js"                          # expect 200
 ```
 
+**Hosted workspace** (the real chat UI) — check the payload and the hook:
+
+```bash
+ls -l "/Applications/Freebuff-RTL.app/Contents/Resources/rtl-inject/"
+grep -a -c "FBF-RTL-INJECT" "/Applications/Freebuff-RTL.app/Contents/Resources/app.asar"  # expect 1
+```
+
+Behavioural check (no DevTools port exists — the app strips
+`--remote-debugging-*`): launch the RTL app, wait for the chat window, then click
+into the composer and type Persian. It must align right and shape with
+Vazirmatn. The sidebar thread title and tab title behave the same way.
+
 Note: quote the CSS filename — an unquoted `assets/index-*.css` inside the URL
 is **not** expanded by the shell, so `curl` asks for a literal `*` path.
-
-Visually: type Persian in the composer — it should align right and shape with
-Vazirmatn; English text remains left-aligned with **Google Sans** (Inter only in
-bundles <= 0.0.128).
 
 ---
 
 ## 📚 Knowledge / how the app is built (IMPORTANT for future patches)
 
 ### Architecture
-- **Freebuff.app** is an Electron app split into two parts (see
+- **Freebuff.app** is an Electron app split into parts (see
   `electron/main.cjs` header comment):
   1. **Electron shell** — `Contents/MacOS/Freebuff`, defined in `app.asar`
      (`electron/main.cjs`, `preload.cjs`, …). Creates the window and spawns…
   2. **Bun orchestrator** — `Contents/Resources/orchestrator/orchestrator.js`
-     (a single ~8.7 MB Bun bundle). Spawned as a child via
+     (a single ~9.4 MB Bun bundle). Spawned as a child via
      `Contents/Resources/bun/bun`. Listens on a localhost HTTP port.
-- The **renderer UI is NOT bundled into the app**: the orchestrator **serves**
-  `orchestrator/ui/` from disk at request time (`Bun.file`):
+  3. **Hosted workspace (0.0.196+)** — `electron/hosted-workspace.cjs` opens a
+     second `BrowserWindow` that loads the real chat UI from
+     `https://freebuff.com` (or `https://staging-2-auth.freebuffweb.site`), with
+     its own session partition (`persist:freebuff-hosted-v1-<hash>`) and preload
+     (`hosted-preload.cjs`). The local shell only shows the sign-in/splash.
+- The **local shell renderer is NOT bundled into the app**: the orchestrator
+  **serves** `orchestrator/ui/` from disk at request time (`Bun.file`):
 
 ```js
 let rel = pathname === "/" ? "index.html" : pathname.slice(1),
@@ -146,24 +177,29 @@ let rel = pathname === "/" ? "index.html" : pathname.slice(1),
 let index = Bun.file(join28(root, "index.html"));
 ```
 
-- → **Patch the files under `Contents/Resources/orchestrator/ui/` of the RTL
-  copy, NOT `app.asar`, NOT the original.** No asar repack. The RTL copy is
-  re-signed ad-hoc afterward (preserving entitlements) because editing bundle
-  files breaks the code signature seal — otherwise macOS reports "app is
-  damaged". The original app is never touched, so its vendor signature and
-  update path stay intact. `electron-updater` files inside the RTL copy keep
-  their feed URL but get a separated updater cache dir (`…-rtl`);
-  update the ORIGINAL, then rebuild the RTL copy.
+- → **Two patch targets:**
+  1. `Contents/Resources/orchestrator/ui/` of the RTL copy (local shell), and
+  2. `electron/hosted-workspace.cjs` **inside `app.asar`** (hosted hook).
+     The hook injects `Contents/Resources/rtl-inject/{patch.css,rtl.js}` into
+     each hosted document; no remote asset is ever modified.
+  The RTL copy is re-signed ad-hoc afterward (preserving entitlements) because
+  editing bundle files breaks the code signature seal — otherwise macOS reports
+  "app is damaged". The original app is never touched, so its vendor signature
+  and update path stay intact. `electron-updater` files inside the RTL copy keep
+  their feed URL but get a separated updater cache dir (`…-rtl`); update the
+  ORIGINAL, then rebuild the RTL copy.
 
 ### File locations inside the bundle
 | What | Path |
 |---|---|
-| UI entry HTML | `Contents/Resources/orchestrator/ui/index.html` |
-| Built JS  | `Contents/Resources/orchestrator/ui/assets/index-*.js` (hashed, e.g. `index-CzdfXtH9.js`) |
-| Built CSS | `Contents/Resources/orchestrator/ui/assets/index-*.css` (hashed, e.g. `index-Bc1bh1ka.css`) |
+| UI entry HTML (shell) | `Contents/Resources/orchestrator/ui/index.html` |
+| Built JS (shell) | `Contents/Resources/orchestrator/ui/assets/index-*.js` (hashed) |
+| Built CSS (shell) | `Contents/Resources/orchestrator/ui/assets/index-*.css` (hashed) |
 | Google Sans / DM Mono / Outfit | `ui/fonts/google-sans/*.woff2`, `ui/fonts/dm-mono/*.ttf`, `ui/fonts/outfit/*.ttf` (no Arabic subset in Google Sans!) |
 | Legacy Inter fonts (<=0.0.128) | `ui/assets/inter-*.woff2` (from `@fontsource-variable/inter`) |
-| Our font | `ui/assets/vazirmatn-wght.woff2` |
+| Our font (shell) | `ui/assets/vazirmatn-wght.woff2` |
+| Hosted hook | `app.asar → electron/hosted-workspace.cjs` |
+| Hosted payload | `Contents/Resources/rtl-inject/patch.css`, `rtl-inject/rtl.js` |
 
 `ui/assets/` also contains ~313 shiki syntax-highlight language/theme files —
 those are noise. Do not glob them; always match `index-*.css` / `index-*.js`.
@@ -330,17 +366,58 @@ rm -rf /Applications/Freebuff-RTL.app
 | Path | Purpose |
 |---|---|
 | `patch/patch.sh` | Builds `/Applications/Freebuff-RTL.app` from the pristine original (`--relaunch` launches + verifies); `--in-place` is legacy |
-| `patch/patch.css` | The CSS injected into the app's bundled stylesheet |
-| `patch/rtl.js` | Per-block `dir` script (any Persian/Arabic → rtl) for chat + editor; code files forced LTR |
+| `patch/patch.css` | The CSS injected into the local shell's bundled stylesheet (splash/sign-in) |
+| `patch/hosted.patch.css` | The CSS injected into the **hosted** window; the font is substituted with a `data:` URL at build time |
+| `patch/rtl.js` | Per-block `dir` script (any Persian/Arabic → rtl) for chat + editor; code files forced LTR. Loaded by both windows |
+| `patch/patch-hosted.mjs` | Rewrites `app.asar` and installs the hook in `electron/hosted-workspace.cjs` (in-process, no npx/network) |
 | `patch/rtl.test.js` | jsdom regression tests for the direction rules (`node patch/rtl.test.js`) |
 | `patch/assets/vazirmatn-wght.woff2` | The Vazirmatn variable font (111 KB) |
 | `README.md` | This knowledge file |
 
+## 🧩 The hosted-workspace hook (0.0.196+)
+
+`patch/patch-hosted.mjs` opens `Contents/Resources/app.asar`, replaces the body of
+`electron/hosted-workspace.cjs` with the same file plus a hook, and rewrites the
+container. Facts that cost time to discover:
+
+- **The asar data section must start on a 4-byte boundary.** The header JSON is
+  padded with spaces and `headerSize` covers the padding
+  (`headerSize = 8 + jsonLen` rounded up to a multiple of 4). A miss-aligned
+  rebuild does not fail loudly: Electron still boots the local shell, but the
+  hosted window never opens and no error is printed.
+- `ElectronAsarIntegrity` in `Info.plist` and the `EnableEmbeddedAsarIntegrityValidation`
+  fuse are both inert here (fuse disabled), so a rebuilt `app.asar` loads after
+  an ad-hoc re-sign. `OnlyLoadAppFromAsar` is enabled, so there is no `app/`
+  directory fallback to exploit.
+- The hook reads `process.resourcesPath/rtl-inject/{patch.css,rtl.js}` and fires
+  on `dom-ready` (once per document). `did-navigate-in-page` is deliberately not
+  used: SPA route changes keep the document, the injected `rtl.js` observer keeps
+  working, and re-running `insertCSS` would stack duplicate sheets.
+- **The hosted font family is `"Desktop Google Sans"`**, not `"Google Sans"` and
+  not `"Inter"`. It ships no Arabic subset, so Persian falls back to `Times`
+  unless Vazirmatn is forced.
+- Because the hosted page is an `https` origin, a `file://` font URL is blocked;
+  the build embeds the woff2 as `data:font/woff2;base64,…`.
+- **The `@font-face` alias trick alone is not enough on the hosted page.** Its
+  stylesheet chunks load *after* `insertCSS`, so the app's own
+  `"Desktop Google Sans"` faces win the cascade and the alias never activates
+  (`document.fonts` shows the alias faces as `unloaded` forever). The CSS
+  therefore forces `font-family: Vazirmatn, … !important` on `[data-fbf-rtl="1"]`
+  and `[dir="rtl"]` blocks. Verified with `document.fonts.check` and canvas width
+  comparison (Vazirmatn ≠ system sans ≠ mono).
+- Hosted UI text surfaces seen in 0.0.196: `.thread-body`, `.composer-input`
+  (`contentEditable`, `[data-composer-input]`, `role="textbox"`),
+  `.sidebar-thread-title`, `.tab-title`, `.sidebar-project-name`. The generic
+  text-node layer in `rtl.js` covers the rest.
+- Verification without DevTools: the app has **no** remote-debugging port (the
+  `debug-switches.cjs` guard strips the flag), so DOM checks are done by
+  temporarily injecting a probe through the same hook and writing results to
+  `/tmp`. Do not ship probes.
+
 ## Extras
 - Font download source:
   `https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/fonts/webfonts/Vazirmatn%5Bwght%5D.woff2`
-- `app.asar` was extracted once for inspection (`npx @electron/asar extract`)
-  — no code in the asar needs patching, only the `ui/` files above.
+- `app.asar` can be inspected with `npx @electron/asar list|extract`.
 ---
 
 توسعه‌دهنده: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)

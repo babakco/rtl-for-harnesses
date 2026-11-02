@@ -11,7 +11,7 @@
 | 3 | OpenCode | `opencode` | `/Applications/OpenCode.app` | `/Applications/OpenCode-RTL.app` | `electron-asar` | `2.0.32` | مشترک | متوسط |
 | 4 | WorkBuddy AI | `workbuddy-ai` | `/Applications/WorkBuddy AI.app` | `/Applications/WorkBuddy AI RTL.app` | `electron-asar-surgical` | `5.8.4` | مشترک | متوسط |
 | 5 | ZCode | `zcode` | `/Applications/ZCode.app` | `/Applications/ZCode-RTL.app` | `electron-asar` | `3.16.2` | مشترک | متوسط |
-| 6 | Freebuff | `freebuff` | `/Applications/Freebuff.app` | `/Applications/Freebuff-RTL.app` | `electron-asar` | `0.0.184` | مشترک | متوسط |
+| 6 | Freebuff | `freebuff` | `/Applications/Freebuff.app` | `/Applications/Freebuff-RTL.app` | `electron-asar` | `0.0.196` | مشترک | متوسط |
 | 7 | Codex / ChatGPT | `codex` | `/Applications/ChatGPT.app` | `$HOME/Applications/ChatGPT-RTL.app` | `electron-asar-framework` | `26.1007.30912` | مشترک | بالا |
 | 8 | Kimi | `kimi` | `/Applications/Kimi.app` | `/Applications/Kimi RTL.app` | `electron-asar-preload` | `3.2.14` | مشترک | متوسط |
 | 9 | Zed | `zed` | `/Applications/Zed.app` | `/Applications/Zed-RTL.app` | `native-source-rust` | `1.18.1` | مشترک | بالا |
