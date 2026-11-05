@@ -128,7 +128,7 @@
       "method": "electron-asar",
       "profile": "shared",
       "inPlace": false,
-      "requires": ["node", "codesign", "plutil"],
+      "requires": ["node", "python3", "codesign", "plutil"],
       "testedVersion": "0.0.200",
       "lastVerifiedVersion": "0.0.200",
       "cwd": "harnesses/freebuff",

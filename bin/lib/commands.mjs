@@ -119,6 +119,38 @@ export function isAppRunning(appPath) {
   );
 }
 
+/** The name LaunchServices knows the bundle by (for `tell app "…" to quit`). */
+export function appDisplayName(appPath) {
+  return (
+    readPlist(appPath, "CFBundleDisplayName") ||
+    readPlist(appPath, "CFBundleName") ||
+    path.basename(appPath, ".app")
+  );
+}
+
+/**
+ * Quit a running bundle and wait for it to exit. Falls back to pkill when the
+ * app ignores the Apple Event (busy window, modal sheet, hung renderer).
+ * Returns true when the process is gone.
+ */
+export function quitApp(appPath, { timeoutMs = 8000 } = {}) {
+  if (!isAppRunning(appPath)) return true;
+  const name = appDisplayName(appPath);
+  spawnSync("osascript", ["-e", `quit app "${name}"`], { encoding: "utf8" });
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!isAppRunning(appPath)) return true;
+    spawnSync("sleep", ["0.25"]);
+  }
+  spawnSync("pkill", ["-TERM", "-f", `${appPath}/Contents/MacOS/`]);
+  const hardDeadline = Date.now() + 4000;
+  while (Date.now() < hardDeadline) {
+    if (!isAppRunning(appPath)) return true;
+    spawnSync("sleep", ["0.25"]);
+  }
+  return !isAppRunning(appPath);
+}
+
 function statusFor(entry) {
   const sourceExists = fs.existsSync(expandPath(entry.appPath));
   const outputExists = fs.existsSync(expandPath(entry.outputPath));
@@ -305,15 +337,52 @@ export async function commandBuild(manifest, root, slug, flags) {
   if (!flags.yes && !(await confirmPlan(plan))) {
     return 0;
   }
-  const running = isAppRunning(plan.appPath);
-  if (running) {
+  const sourceRunning = isAppRunning(plan.appPath);
+  const outputRunning = isAppRunning(plan.outputPath);
+  if (sourceRunning && !flags.relaunch) {
     process.stderr.write(
-      `error: the source app is running. Quit it first:\n${running}\n`,
+      `error: the source app is running. Quit it first:\n${sourceRunning}\n` +
+        `hint: re-run with --relaunch to quit the running apps, build, verify and launch.\n`,
     );
     return 1;
   }
+  if (flags.relaunch) {
+    for (const [label, appPath, running] of [
+      ["source", plan.appPath, sourceRunning],
+      ["output", plan.outputPath, outputRunning],
+    ]) {
+      if (!running) continue;
+      process.stdout.write(`quitting the ${label} app to rebuild safely…\n`);
+      if (!quitApp(appPath)) {
+        process.stderr.write(`error: could not quit the ${label} app: ${appPath}\n`);
+        return 1;
+      }
+    }
+  } else if (outputRunning) {
+    process.stdout.write(
+      "note:     the output app is running; relaunch it to see the rebuild (or use --relaunch)\n",
+    );
+  }
+
   const result = run(plan.argv, plan.cwd, { inherit: true });
-  return result.status ?? 1;
+  if (result.status !== 0) return result.status ?? 1;
+
+  if (flags.relaunch) {
+    const verified = commandVerify(manifest, root, slug);
+    if (verified !== 0) {
+      process.stderr.write("error: build finished but verification failed; not launching.\n");
+      return verified;
+    }
+    const opened = spawnSync("open", [plan.outputPath], { encoding: "utf8" });
+    if (opened.status !== 0) {
+      process.stderr.write(
+        `error: build is fine but launching failed:\n${opened.stderr || opened.stdout || ""}\n`,
+      );
+      return 1;
+    }
+    process.stdout.write(`launched: ${plan.outputPath}\n`);
+  }
+  return 0;
 }
 
 export function commandVerify(manifest, root, slug) {

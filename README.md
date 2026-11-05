@@ -107,6 +107,7 @@ open "/Applications/ZCode-RTL.app"
 ./rtl-harness info <slug>
 ./rtl-harness build <slug> --dry-run
 ./rtl-harness build <slug> --yes
+./rtl-harness build <slug> --yes --relaunch
 ./rtl-harness verify <slug>
 ```
 

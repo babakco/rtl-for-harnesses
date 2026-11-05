@@ -280,11 +280,49 @@ if [[ "$MODE" == "clone" ]]; then
   fi
 
   # Separate updater cache so the two editions never share download state.
+  # The YAML value may be double-quoted, single-quoted or bare; an earlier
+  # single-quote-only sed silently did nothing and both editions shared the
+  # original's cache (so a download made by one could install into the other).
   UPD_YML="$DST_APP/Contents/Resources/app-update.yml"
   if [[ -f "$UPD_YML" ]] && grep -q "^updaterCacheDirName:" "$UPD_YML" 2>/dev/null; then
-    if ! grep -q "\-rtl['\"]\?$" "$UPD_YML" 2>/dev/null; then
-      sed -i '' "s/^updaterCacheDirName: '\(.*\)'$/updaterCacheDirName: '\1-rtl'/" "$UPD_YML" 2>/dev/null || true
+    if python3 - "$UPD_YML" <<'PY'
+import re, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as fh:
+    text = fh.read()
+m = re.search(r'^updaterCacheDirName:[ \t]*(.*)$', text, re.M)
+if not m:
+    sys.exit(1)
+name = m.group(1).strip().strip('"').strip("'").strip()
+if not name:
+    sys.exit(1)
+if not name.endswith("-rtl"):
+    name += "-rtl"
+with open(path, "w", encoding="utf-8") as fh:
+    fh.write(text[:m.start()] + f'updaterCacheDirName: "{name}"' + text[m.end():])
+PY
+    then
       echo "RTL updater cache dir separated (…-rtl)."
+    else
+      echo "WARN: could not separate the RTL updater cache dir." >&2
+    fi
+  fi
+
+  # Never let the RTL copy update itself. An electron-updater install replaces
+  # app.asar with the vendor build and silently drops the hosted hook, so the
+  # next launch looks patched but is not. FREEBUFF_DISABLE_UPDATE_CHECK is the
+  # app's own switch (electron/updater.cjs); LSEnvironment passes it to GUI
+  # launches from Finder/Dock/open. Update the ORIGINAL, then rebuild.
+  DST_PLIST="$DST_APP/Contents/Info.plist"
+  PB=/usr/libexec/PlistBuddy
+  if [[ -f "$DST_PLIST" ]]; then
+    "$PB" -c "Print :LSEnvironment" "$DST_PLIST" >/dev/null 2>&1 \
+      || "$PB" -c "Add :LSEnvironment dict" "$DST_PLIST" >/dev/null 2>&1 || true
+    "$PB" -c "Delete :LSEnvironment:FREEBUFF_DISABLE_UPDATE_CHECK" "$DST_PLIST" >/dev/null 2>&1 || true
+    if "$PB" -c "Add :LSEnvironment:FREEBUFF_DISABLE_UPDATE_CHECK string 1" "$DST_PLIST" >/dev/null 2>&1; then
+      echo "Self-update disabled in the RTL copy (update the ORIGINAL, then rebuild)."
+    else
+      echo "WARN: could not disable self-update in the RTL copy." >&2
     fi
   fi
 fi

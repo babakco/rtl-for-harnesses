@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadManifest, getEntry, validateEntry } from "../bin/lib/manifest.mjs";
-import { buildPlan } from "../bin/lib/commands.mjs";
+import { buildPlan, quitApp } from "../bin/lib/commands.mjs";
 import { parseArgs } from "../bin/rtl-harness.mjs";
 import { formatTable } from "../bin/lib/format.mjs";
 
@@ -77,6 +77,16 @@ test("parseArgs handles build flags", () => {
   assert.equal(parsed.slug, "zcode");
   assert.equal(parsed.flags.yes, true);
   assert.equal(parsed.flags.dryRun, true);
+});
+
+test("parseArgs accepts --relaunch for the build command", () => {
+  const parsed = parseArgs(["build", "freebuff", "--yes", "--relaunch"]);
+  assert.equal(parsed.slug, "freebuff");
+  assert.equal(parsed.flags.relaunch, true);
+});
+
+test("quitApp treats a missing bundle as already stopped", () => {
+  assert.equal(quitApp("/Applications/RTL-Harness-Never-Installed.app"), true);
 });
 
 test("parseArgs rejects unknown flags", () => {

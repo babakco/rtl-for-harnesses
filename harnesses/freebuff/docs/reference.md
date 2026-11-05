@@ -100,13 +100,23 @@ Direction rule (per text block):
 ## 🚀 Re-patching after an update
 
 After updating the **original** Freebuff, the RTL edition is stale (it is a
-copy). Rebuild it from the updated original:
+copy). One command from the repository root quits both editions, rebuilds from
+the updated original, verifies, and launches:
 
 ```bash
-# 1. Fully quit both editions (Cmd+Q) — or just use --relaunch
-# 2. Rebuild the RTL edition from the original
+./rtl-harness build freebuff --yes --relaunch
+```
+
+`--relaunch` is implemented in the CLI (not forwarded to the harness script),
+so it works for every harness: it quits the source and output bundles with an
+Apple Event and falls back to `pkill` if the app ignores it, then runs
+`verify` and only launches when verification passes. Without the flag the
+command behaves as before and prints a note when the output is still running.
+
+Direct script use is equivalent:
+
+```bash
 bash patch/patch.sh --relaunch
-# 3. Launch /Applications/Freebuff-RTL.app
 ```
 
 The script deletes the old RTL copy, re-copies the original, re-detects the
@@ -119,6 +129,29 @@ bash patch/patch.sh --src /path/to/Freebuff.app --dst /path/to/Freebuff-RTL.app 
 
 Legacy in-place patching (modifies + re-signs the target directly) is still
 available but NOT recommended: `bash patch/patch.sh --in-place [--force] [--relaunch]`.
+
+### Self-update is disabled in the RTL copy
+
+An electron-updater install replaces `app.asar` with the vendor build, so the
+hosted hook and the local-shell patch disappear without any error — the app
+still launches, it is just LTR again. The build therefore writes
+`LSEnvironment → FREEBUFF_DISABLE_UPDATE_CHECK = 1` into the RTL copy's
+`Info.plist`. That is the app's own switch (`electron/updater.cjs`:
+`autoChecksEnabled = isPackaged && !process.env.FREEBUFF_DISABLE_UPDATE_CHECK`)
+and LaunchServices passes it to Finder/Dock/`open` launches. Verify it with:
+
+```bash
+ps eww -p "$(pgrep -f 'Freebuff-RTL.app/Contents/MacOS/Freebuff' | head -1)" \
+  | tr ' ' '\n' | grep FREEBUFF_DISABLE_UPDATE_CHECK   # expect =1
+```
+
+`LSEnvironment` already contains `MallocNanoZone`, so the build edits the
+existing dict instead of replacing it. Update the ORIGINAL, then rebuild.
+
+The updater **cache directory** is also renamed to `…-rtl` (the previous
+single-quote-only `sed` never matched the double-quoted YAML value, so both
+editions silently shared one download cache). The build now rewrites the value
+with `python3`, which is why the harness lists `python3` as a requirement.
 
 ## ✅ Verifying the patch worked
 

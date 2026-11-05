@@ -55,7 +55,7 @@ appPath وجود دارد؟ ── نه → به کاربر بگو اول برن
   ↓
 دستور و خروجی را به کاربر نشان بده
   ↓
-./rtl-harness build <slug> --yes
+./rtl-harness build <slug> --yes --relaunch   # build + verify + launch
   ↓
 ./rtl-harness verify <slug>
   ↓
@@ -71,6 +71,7 @@ appPath وجود دارد؟ ── نه → به کاربر بگو اول برن
 ./rtl-harness doctor
 ./rtl-harness build <slug> --dry-run
 ./rtl-harness build <slug> --yes
+./rtl-harness build <slug> --yes --relaunch
 ./rtl-harness build github-copilot --dry-run
 ./rtl-harness build github-copilot --yes --allow-in-place
 ./rtl-harness verify <slug>

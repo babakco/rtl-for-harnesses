@@ -28,11 +28,17 @@
 
 ## پیش‌نیازها
 
-ابزارهای لازم: `node`، `codesign`، `plutil`. macOS و Node.js 18+ برای CLI لازم است.
+ابزارهای لازم: `node`، `python3`، `codesign`، `plutil`. macOS و Node.js 18+ برای CLI لازم است.
 
 ## ساخت
 
-روش پیشنهادی (همان کاری که CLI انجام می‌دهد):
+روش پیشنهادی (یک دستور: بستن نسخه‌های باز، build، verify، اجرا):
+
+```bash
+./rtl-harness build freebuff --yes --relaunch
+```
+
+بدون `--relaunch` فقط build می‌شود و برنامه اجرا نمی‌شود:
 
 ```bash
 ./rtl-harness build freebuff --yes
@@ -43,6 +49,12 @@
 ```bash
 cd harnesses/freebuff
 bash patch/patch.sh
+```
+
+اسکریپت خودش هم `--relaunch` دارد (build + اجرا + بررسی):
+
+```bash
+bash patch/patch.sh --relaunch
 ```
 
 اگر می‌خواهید فقط برنامه و دستور را ببینید و هیچ فایلی تغییر نکند:
@@ -100,7 +112,21 @@ open "/Applications/Freebuff-RTL.app"
 
 ## بعد از آپدیت برنامهٔ اصلی
 
-برنامهٔ اصلی را به‌روزرسانی کنید، آن را ببندید و همان دستور ساخت را دوباره اجرا کنید. پچ‌ها از نسخهٔ اصلی بازسازی می‌شوند تا نسخهٔ قدیمی روی نسخهٔ جدید باقی نماند. اگر اسکریپت نسخه را رد کرد، `testedVersion` و README همین هارنس را بررسی کنید.
+برنامهٔ اصلی را به‌روزرسانی کنید و فقط این یک دستور را بزنید:
+
+```bash
+./rtl-harness build freebuff --yes --relaunch
+```
+
+این دستور هر دو نسخهٔ باز را می‌بندد، RTL را از نسخهٔ اصلی بازمی‌سازد،
+bundle id و امضا را بررسی می‌کند و برنامه را اجرا می‌کند. پچ‌ها از نسخهٔ اصلی
+بازسازی می‌شوند تا نسخهٔ قدیمی روی نسخهٔ جدید باقی نماند.
+
+**خودآپدیت نسخهٔ RTL خاموش است.** اگر Freebuff-RTL خودش را آپدیت کند،
+`app.asar` با نسخهٔ خام فروشنده جایگزین می‌شود و hook راست‌چین بی‌صدا حذف
+می‌شود. برای همین `FREEBUFF_DISABLE_UPDATE_CHECK=1` در `LSEnvironment` همان
+نسخهٔ RTL ست می‌شود (سوئیچ خود برنامه در `electron/updater.cjs`). برنامهٔ
+اصلی را آپدیت کنید و دوباره build بزنید.
 
 ## هشدارها
 
@@ -120,6 +146,8 @@ open "/Applications/Freebuff-RTL.app"
 - `patch/rtl.js` — منطق جهت متن (برای هر دو پنجره)
 - `patch/patch-hosted.mjs` — بازنویسی `app.asar` و نصب hook در `hosted-workspace.cjs`
 - `patch/rtl.test.js` — آزمون‌های رگرسیون قواعد جهت
+- `patch/hosted.test.mjs` — آزمون‌های container/idempotency برای `app.asar`
+- `patch/test.mjs` — اجرای هر دو دسته تست (ورودی `tests` در manifest)
 - `patch/assets/vazirmatn-wght.woff2` — فونت وزیرمتن
 - `docs/reference.md` — مستندات اصلی (پاکسازی‌شده)
 - `README.md` — همین راهنما

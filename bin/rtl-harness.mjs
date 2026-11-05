@@ -23,7 +23,8 @@ Commands:
   detect                       compare installed source and RTL output
   doctor                       check macOS, Node, and required tools
   build <slug> [--yes]         build the RTL app (copy mode by default)
-              [--dry-run] [--allow-in-place]
+              [--dry-run] [--allow-in-place] [--relaunch]
+                               --relaunch: quit running copies, build, verify, launch
   verify <slug>                check output bundle id, signature, and tests
   test <slug> | --all          run harness test commands
   docs <slug> [--open]         print or open the harness README
@@ -42,6 +43,7 @@ export function parseArgs(argv) {
     if (arg === "--yes") flags.yes = true;
     else if (arg === "--dry-run") flags.dryRun = true;
     else if (arg === "--allow-in-place") flags.allowInPlace = true;
+    else if (arg === "--relaunch") flags.relaunch = true;
     else if (arg === "--open") flags.open = true;
     else if (arg === "--all") flags.all = true;
     else if (arg === "--json") flags.json = true;

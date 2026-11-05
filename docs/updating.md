@@ -6,18 +6,23 @@
 کنید. پچ‌ها روی نسخهٔ قدیمی نمی‌مانند؛ build از source app تازه شروع می‌شود.
 
 ```bash
-# 1. برنامهٔ اصلی را آپدیت کنید و ببندید
+# 1. برنامهٔ اصلی را آپدیت کنید
 # 2. وضعیت را ببینید
 ./rtl-harness detect
 ./rtl-harness info <slug>
 
-# 3. build و verify
+# 3. یک دستور: بستن نسخه‌های باز، build، verify، اجرا
+./rtl-harness build <slug> --yes --relaunch
+
+# یا جداگانه:
 ./rtl-harness build <slug> --yes
 ./rtl-harness verify <slug>
-
-# 4. اجرا
 open "/Applications/<RTL>.app"
 ```
+
+`--relaunch` در CLI پیاده شده و به اسکریپت هارنس پاس داده نمی‌شود؛ پس برای
+همهٔ هارنس‌ها کار می‌کند. اگر برنامه به Apple Event جواب ندهد، `pkill` می‌زند؛
+و فقط وقتی `verify` پاس شود اجرا می‌کند.
 
 ## version drift
 
@@ -59,6 +64,9 @@ open "/Applications/<RTL>.app"
 نسخه‌های RTL تلاش می‌کنند self-updater را خاموش کنند تا آپدیت upstream پچ را
 پاک نکند. با این حال، رفتار هر برنامه متفاوت است:
 
+- Freebuff: `FREEBUFF_DISABLE_UPDATE_CHECK=1` در `LSEnvironment` نسخهٔ RTL ست
+  می‌شود و cache آپدیت هم `…-rtl` جدا می‌گیرد؛ بنابراین RTL خودش را آپدیت
+  نمی‌کند. برنامهٔ اصلی را آپدیت کنید و rebuild بزنید.
 - اگر نسخهٔ RTL خودش را آپدیت کرد، `verify` را دوباره اجرا کنید.
 - اگر `wrong-bundle-id` یا صفحه سفید دیدید، build را از نسخهٔ اصلی تکرار
   کنید.

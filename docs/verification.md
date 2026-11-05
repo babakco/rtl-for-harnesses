@@ -151,6 +151,9 @@ Cursor اعمال شد؛ هارنس‌های قدیمی‌تر که هنوز `fl
 | runtime ورودی چت | `ceDir=rtl`، `ceFont` با Vazirmatn در ابتدا |
 | فونت | `document.fonts.check('16px Vazirmatn','سلام')` برابر `true` |
 | نشانه‌های تزریق | `[data-fbf-rtl="1"]` = ۱، `[dir="rtl"]` = ۲ |
+| خودآپدیت RTL | خاموش؛ `FREEBUFF_DISABLE_UPDATE_CHECK=1` در `LSEnvironment` و در `ps eww` پروسه دیده شد |
+| cache آپدیت | `@codebufffreebuff-desktop-updater-rtl` (جدا از برنامهٔ اصلی) |
+| دستور یک‌مرحله‌ای | `./rtl-harness build freebuff --yes --relaunch` → بستن هر دو نسخه، build، verify، اجرا |
 
 از 0.0.196 رابط چت از `https://freebuff.com` در یک `BrowserWindow` جدا لود
 می‌شود؛ بنابراین پچ در دو لایه اعمال می‌شود: پوستهٔ محلی
