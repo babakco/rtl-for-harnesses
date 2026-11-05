@@ -135,6 +135,33 @@ Cursor اعمال شد؛ هارنس‌های قدیمی‌تر که هنوز `fl
 
 `lastVerifiedVersion` برای Cursor در manifest به `3.26.16` به‌روزرسانی شد.
 
+## ۴د. Freebuff smoke build (تأییدشده)
+
+| مرحله | نتیجه |
+|---|---|
+| source | `/Applications/Freebuff.app` — نسخهٔ `0.0.200` |
+| command | `./rtl-harness build freebuff --yes` |
+| output | `/Applications/Freebuff-RTL.app` — نسخهٔ `0.0.200` |
+| bundle id | `com.freebuff.desktop.rtl` |
+| codesign | `ok` |
+| `./rtl-harness verify freebuff` | `ok` |
+| `./rtl-harness test freebuff` | ۳۰/۳۰ pass |
+| launch | پنجرهٔ hosted باز شد (renderer با `freebuff-host-version=0.0.200`) |
+| runtime RTL (hosted) | `titleDir=rtl`، `titleAlign=right`، `titleFont=Vazirmatn, "Desktop Google Sans", …` |
+| runtime ورودی چت | `ceDir=rtl`، `ceFont` با Vazirmatn در ابتدا |
+| فونت | `document.fonts.check('16px Vazirmatn','سلام')` برابر `true` |
+| نشانه‌های تزریق | `[data-fbf-rtl="1"]` = ۱، `[dir="rtl"]` = ۲ |
+
+از 0.0.196 رابط چت از `https://freebuff.com` در یک `BrowserWindow` جدا لود
+می‌شود؛ بنابراین پچ در دو لایه اعمال می‌شود: پوستهٔ محلی
+(`orchestrator/ui`) و یک hook داخل `app.asar`
+(`electron/hosted-workspace.cjs`) که `rtl-inject/{patch.css,rtl.js}` را روی
+`dom-ready` تزریق می‌کند. تأیید بالا با یک probe موقت از همان مسیر انجام شد
+(برنامه پورت remote-debugging ندارد) و پس از تأیید، build تمیز دوباره گرفته شد؛
+هیچ probe‌ای در خروجی نهایی نماند.
+
+`lastVerifiedVersion` برای Freebuff در manifest به `0.0.200` به‌روزرسانی شد.
+
 ## ۵. تست‌های خود هارنس‌ها
 
 | هارنس | شمار تست | نتیجه |

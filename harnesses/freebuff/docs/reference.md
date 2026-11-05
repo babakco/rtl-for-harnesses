@@ -81,7 +81,8 @@ Direction rule (per text block):
 > now `FBF-RTL-PATCH-V5`, and `patch.sh` recognises any `FBF-RTL-PATCH-V*`
 > prefix so an older generation is stripped instead of stacked.
 
-- Applied version: **Freebuff Desktop 0.0.196** (`@codebuff/freebuff-desktop`, Electron + Bun orchestrator)
+- Applied version: **Freebuff Desktop 0.0.200** (`@codebuff/freebuff-desktop`, Electron + Bun orchestrator)
+- Also verified on: 0.0.196 (first hosted-workspace release)
 - Patch date: Nov 2026 (clone workflow: original + `Freebuff-RTL.app`)
 - Patch generations: V2 for 0.0.86–0.0.128 (Inter fonts,
   textarea composer); V3 for 0.0.146–0.0.156 (Google Sans + DM Mono +
@@ -405,7 +406,7 @@ container. Facts that cost time to discover:
   therefore forces `font-family: Vazirmatn, … !important` on `[data-fbf-rtl="1"]`
   and `[dir="rtl"]` blocks. Verified with `document.fonts.check` and canvas width
   comparison (Vazirmatn ≠ system sans ≠ mono).
-- Hosted UI text surfaces seen in 0.0.196: `.thread-body`, `.composer-input`
+- Hosted UI text surfaces seen in 0.0.196 and still present in 0.0.200: `.thread-body`, `.composer-input`
   (`contentEditable`, `[data-composer-input]`, `role="textbox"`),
   `.sidebar-thread-title`, `.tab-title`, `.sidebar-project-name`. The generic
   text-node layer in `rtl.js` covers the rest.
