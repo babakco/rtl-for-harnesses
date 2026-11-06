@@ -203,6 +203,9 @@ launched: /Applications/Zed-RTL.app
 - paint، prepaint، کرسر، hit-test، selection و اینلای‌ها از تراز همان سطر
   استفاده می‌کنند؛ `EditorLayout.text_align` و `PositionMap.text_align`
   (که دیگر لازم نبودند) حذف شدند.
+- سطر راست‌چین حالا `1em` inset از لبهٔ راست دارد
+  (`LineWithInvisibles::alignment_offset`) تا اولین کاراکتر زیر لبهٔ clip
+  نرود؛ تست `test_right_alignment_inset_for_rtl_rows`.
 - تست جدید: `test_rtl_row_alignment_for_prose_only` → سبز.
 
 ```text
@@ -221,6 +224,19 @@ launched: /Applications/Zed-RTL.app
 ```
 
 بکاپ نسخهٔ قبلی: `/Applications/Zed-RTL.app.backup-20261106-220415`.
+
+### اصلاح بریدگی لبهٔ راست
+
+`LineWithInvisibles::alignment_offset` برای `TextAlign::Right` حالا `font_size`
+(۱em) از لبهٔ راست فاصله می‌دهد؛ این inset در paint، کرسر و hit-test مشترک
+است. تست `test_right_alignment_inset_for_rtl_rows` سبز است.
+
+```text
+./rtl-harness build zed --yes --relaunch
+Finished `release` profile ... in 10m 25s / 8m 55s
+verify: ok — launched
+backup: /Applications/Zed-RTL.app.backup-20261106-223850
+```
 
 ## هشدارها و محدودیت‌ها
 

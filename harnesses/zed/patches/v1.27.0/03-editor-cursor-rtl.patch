@@ -1,5 +1,5 @@
 diff --git a/crates/editor/src/element.rs b/crates/editor/src/element.rs
-index 262ec45..4853c7a 100644
+index 262ec45..975e10c 100644
 --- a/crates/editor/src/element.rs
 +++ b/crates/editor/src/element.rs
 @@ -363,6 +363,39 @@ pub enum SplitSide {
@@ -240,7 +240,20 @@ index 262ec45..4853c7a 100644
                      - Pixels::from(layout.position_map.scroll_pixel_position.x),
                  line_y,
              );
-@@ -8688,7 +8777,17 @@ impl Element for EditorElement {
+@@ -8359,7 +8448,11 @@ impl LineWithInvisibles {
+         match text_align {
+             TextAlign::Left => px(0.0),
+             TextAlign::Center => (content_width - line_width) / 2.0,
+-            TextAlign::Right => content_width - line_width,
++            // ZED-RTL: right-aligned rows need a small inset from the right
++            // edge, mirroring the left gutter/padding LTR rows get. Without
++            // it the first glyph of the paragraph sits half under the clip
++            // edge and is unreadable.
++            TextAlign::Right => (content_width - line_width - self.font_size).max(px(0.0)),
+         }
+     }
+ }
+@@ -8688,7 +8781,17 @@ impl Element for EditorElement {
  
                      // Offset the content_bounds from the text_bounds by the gutter margin (which
                      // is roughly half a character wide) to make hit testing work more like how we want.
@@ -259,7 +272,7 @@ index 262ec45..4853c7a 100644
                      let content_origin = text_hitbox.origin + content_offset;
  
                      let height_in_lines = f64::from(bounds.size.height / line_height);
-@@ -10014,7 +10113,6 @@ impl Element for EditorElement {
+@@ -10014,7 +10117,6 @@ impl Element for EditorElement {
                          em_advance,
                          em_layout_width,
                          snapshot,
@@ -267,7 +280,7 @@ index 262ec45..4853c7a 100644
                          content_width: text_hitbox.size.width,
                          content_origin,
                          gutter_hitbox: gutter_hitbox.clone(),
-@@ -10082,7 +10180,6 @@ impl Element for EditorElement {
+@@ -10082,7 +10184,6 @@ impl Element for EditorElement {
                          sticky_buffer_header,
                          sticky_headers,
                          expand_toggles,
@@ -275,7 +288,7 @@ index 262ec45..4853c7a 100644
                          content_width: text_hitbox.size.width,
                      }
                  })
-@@ -10303,7 +10400,6 @@ pub struct EditorLayout {
+@@ -10303,7 +10404,6 @@ pub struct EditorLayout {
      sticky_buffer_header: Option<AnyElement>,
      sticky_headers: Option<header::StickyHeaders>,
      document_colors: Option<(DocumentColorsRenderMode, Vec<(Range<DisplayPoint>, Hsla)>)>,
@@ -283,7 +296,7 @@ index 262ec45..4853c7a 100644
      content_width: Pixels,
  }
  
-@@ -10777,7 +10873,6 @@ pub(crate) struct PositionMap {
+@@ -10777,7 +10877,6 @@ pub(crate) struct PositionMap {
      pub visible_row_range: Range<DisplayRow>,
      pub line_layouts: Vec<LineWithInvisibles>,
      pub snapshot: EditorSnapshot,
@@ -291,7 +304,7 @@ index 262ec45..4853c7a 100644
      pub content_width: Pixels,
      pub content_origin: gpui::Point<Pixels>,
      pub text_hitbox: Hitbox,
-@@ -10846,7 +10941,7 @@ impl PositionMap {
+@@ -10846,7 +10945,7 @@ impl PositionMap {
          let line_index = row.checked_sub(self.visible_row_range.start.0)?;
          let line = self.line_layouts.get(line_index as usize)?;
          let x = position.x + (self.scroll_position.x as f32 * self.em_layout_width)
@@ -300,7 +313,7 @@ index 262ec45..4853c7a 100644
          if x < Pixels::ZERO {
              return None;
          }
-@@ -10866,7 +10961,7 @@ impl PositionMap {
+@@ -10866,7 +10965,7 @@ impl PositionMap {
              row.checked_sub(self.visible_row_range.start.0)
              && let Some(line) = self.line_layouts.get(line_index as usize)
          {
@@ -309,7 +322,7 @@ index 262ec45..4853c7a 100644
              let x_relative_to_text = x - alignment_offset;
              if let Some(ix) = line.index_for_x(x_relative_to_text) {
                  (ix as u32, px(0.))
-@@ -10914,7 +11009,7 @@ impl PositionMap {
+@@ -10914,7 +11013,7 @@ impl PositionMap {
          let position = position - text_bounds.origin;
          let x = position.x + (scroll_position.x as f32 * self.em_layout_width);
  
@@ -318,7 +331,7 @@ index 262ec45..4853c7a 100644
          let x_relative_to_text = x - alignment_offset;
          let (column, x_overshoot_after_line_end) =
              if let Some(ix) = line.index_for_x(x_relative_to_text) {
-@@ -10977,6 +11072,14 @@ pub fn layout_line(
+@@ -10977,6 +11076,14 @@ pub fn layout_line(
          diagnostics: snapshot.display_snapshot.diagnostics_visible(),
      };
      let chunks = snapshot.highlighted_chunks(row..row + DisplayRow(1), language_aware, style);
@@ -333,7 +346,7 @@ index 262ec45..4853c7a 100644
      LineWithInvisibles::from_chunks(
          chunks,
          style,
-@@ -10986,6 +11089,7 @@ pub fn layout_line(
+@@ -10986,6 +11093,7 @@ pub fn layout_line(
          text_width,
          is_row_soft_wrapped,
          &[],
@@ -341,7 +354,7 @@ index 262ec45..4853c7a 100644
          window,
          cx,
      )
-@@ -13335,6 +13439,7 @@ mod tests {
+@@ -13335,6 +13443,7 @@ mod tests {
                      px(500.),
                      |_| false,
                      &[],
@@ -349,7 +362,7 @@ index 262ec45..4853c7a 100644
                      window,
                      cx,
                  );
-@@ -13959,6 +14064,36 @@ mod tests {
+@@ -13959,6 +14068,60 @@ mod tests {
          );
      }
  
@@ -383,10 +396,34 @@ index 262ec45..4853c7a 100644
 +        assert!(!language_uses_rtl_paragraphs("Python"));
 +    }
 +
++    #[test]
++    fn test_right_alignment_inset_for_rtl_rows() {
++        let line = LineWithInvisibles {
++            fragments: SmallVec::new(),
++            invisibles: Vec::new(),
++            diagnostic_underline_severity_ranges: Vec::new(),
++            point_diagnostics: Vec::new(),
++            len: 0,
++            width: px(80.),
++            font_size: px(16.),
++            text_align: TextAlign::Right,
++        };
++        // 1em right inset so the first glyph is not clipped by the edge.
++        assert_eq!(
++            line.alignment_offset(TextAlign::Right, px(100.)),
++            px(4.)
++        );
++        // Very narrow containers never shift content left of the origin.
++        assert_eq!(
++            line.alignment_offset(TextAlign::Right, px(70.)),
++            px(0.)
++        );
++    }
++
      #[test]
      fn test_point_diagnostic_admission_preserves_covered_column() {
          let mut line = LineWithInvisibles {
-@@ -13969,6 +14104,7 @@ mod tests {
+@@ -13969,6 +14132,7 @@ mod tests {
              len: 1,
              width: px(3.25),
              font_size: px(13.),
