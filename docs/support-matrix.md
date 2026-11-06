@@ -14,7 +14,7 @@
 | 6 | Freebuff | `freebuff` | `/Applications/Freebuff.app` | `/Applications/Freebuff-RTL.app` | `electron-asar` | `0.0.200` | مشترک | متوسط |
 | 7 | Codex / ChatGPT | `codex` | `/Applications/ChatGPT.app` | `$HOME/Applications/ChatGPT-RTL.app` | `electron-asar-framework` | `26.1007.30912` | مشترک | بالا |
 | 8 | Kimi | `kimi` | `/Applications/Kimi.app` | `/Applications/Kimi RTL.app` | `electron-asar-preload` | `3.2.14` | مشترک | متوسط |
-| 9 | Zed | `zed` | `/Applications/Zed.app` | `/Applications/Zed-RTL.app` | `native-source-rust` | `1.18.1` | مشترک | بالا |
+| 9 | Zed | `zed` | `/Applications/Zed.app` | `/Applications/Zed-RTL.app` | `native-source-rust` | `1.27.0` | مشترک | بالا |
 | 10 | Google Antigravity | `antigravity` | `/Applications/Antigravity.app` | `/Applications/Antigravity RTL.app` | `electron-asar-preload` | `2.22.0` | مشترک | متوسط |
 | 11 | Qoder | `qoder` | `/Applications/Qoder.app` | `/Applications/Qoder-RTL.app` | `electron-asar-surgical` | `0.4.2` | مشترک | متوسط |
 | 12 | Cline | `cline` | `/Applications/Cline.app` | `$HOME/Applications/Cline RTL.app` | `tauri-source` | `0.0.45` | جدا | بالا |

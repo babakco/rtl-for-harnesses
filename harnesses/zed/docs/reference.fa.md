@@ -6,17 +6,24 @@
 2. نمایش **راست‌چین (RTL)** خودکار هر پاراگراف که حداقل یک کلمه فارسی
    (یا عربی/عبری) داشته باشد — **حتی اگر کلمه اول انگلیسی باشد**.
 
-- نسخه مبنا: **`v1.18.1`** (برابر `/Applications/Zed.app` نسخه `1.18.1`)
+- نسخه مبنا: **`v1.27.0`** (برابر `/Applications/Zed.app` نسخه `1.27.0`؛
+  تاریخچه: نسخهٔ اولیه روی `v1.18.1` ساخته شد)
 - تحویلی اصلی (به تصمیم کاربر): **پچ روی نسخه نصب‌شده** —
   `/Applications/Zed-RTL.app` از روی `Zed.app` نصب‌شده ساخته شد
   (کپی + هویت جدا + امضای ad-hoc + فونت Vazirmatn).
-  بیلد از سورس انجام نمی‌شود؛ پچ‌های سورس فقط به‌عنوان مسیر اختیاریِ
-  «راست‌چین خودکار واقعی» نگه داشته شده‌اند.
+  بیلد نهایی از سورس با هفت پچ انجام می‌شود.
 
-## وضعیت (آخرین به‌روزرسانی: ۱۴۰۵/۰۶/۱۶ — نسخه پایدار v9 ✅)
+## وضعیت (آخرین به‌روزرسانی: ۱۴۰۵/۰۸/۱۵ — Zed 1.27.0 ✅)
+
+> **نسخهٔ فعلی:** `patches/v1.27.0/` روی سورس تگ `v1.27.0` تمیز اعمال می‌شود،
+> `cargo check` کرت‌های تغییریافته سبز است، و `Zed-RTL.app` در
+> `/Applications` با `verify: ok` نصب شده است. تنها جابه‌جایی نسبت به
+> `v1.18.1`: پچ ۰۷ از `crates/gpui_macos` به
+> `crates/gpui_apple/src/text_system.rs` منتقل شده (تغییر upstream).
 
 > **بهترین نسخه تولیدشده تا اینجا (تأیید کاربر):** بیلد v9 روی `v1.18.1`
 > — تگ `zed-rtl-v1.18.1-v9` — نصب‌شده در `/Applications/Zed-RTL.app`.
+> وضعیت آخر برای `v1.27.0` در `docs/verification-v1.27.0.md` ثبت شده است.
 
 | کار | وضعیت |
 |---|---|
@@ -40,12 +47,16 @@
 | `README.md` | همین راهنما — تمام دانش پروژه اینجاست |
 | `scripts/make-rtl-app-from-installed.sh` | **اسکریپت اصلی**: ساخت `Zed-RTL.app` از نسخه نصب‌شده |
 | `patches/new-files/rtl.rs` | ماژول کمکی تشخیص RTL (مسیر اختیاری سورس) |
-| `patches/v1.18.1/01-markdown-rtl.patch` | پاسخ‌های ایجنت: تشخیص RTL + تراز **بلاک** پاراگراف/تیتر |
-| `patches/v1.18.1/02-message-editor-rtl.patch` | کادر تایپ: چرخش باکس + فونت مستقیم Vazirmatn |
-| `patches/v1.18.1/03-editor-cursor-rtl.patch` | کرسر: انتهای منطقی سطر RTL به لبه چپ، ابتدای آن به لبه راست |
+| `patches/v1.27.0/01-markdown-rtl.patch` | پاسخ‌های ایجنت: تشخیص RTL + تراز **بلاک** پاراگراف/تیتر |
+| `patches/v1.27.0/02-message-editor-rtl.patch` | کادر تایپ: چرخش باکس + فونت مستقیم Vazirmatn |
+| `patches/v1.27.0/03-editor-cursor-rtl.patch` | کرسر: انتهای منطقی سطر RTL به لبه چپ، ابتدای آن به لبه راست |
+| `patches/v1.27.0/04-agent-thread-padding.patch` | فاصلهٔ راست حباب پیام کاربر برای overlay اسکرول‌بار |
+| `patches/v1.27.0/05-gpui-rtl-rows.patch` | چیدمان/ترسیم سطرهای RTL (بالا-به-پایین، hit-test، wrap واژه‌ای) |
+| `patches/v1.27.0/06-editor-arrows-rtl.patch` | فلش‌های چپ/راست در سطر فارسی (حرکت بصری) |
+| `patches/v1.27.0/07-gpui-apple-rtl-space.patch` | اصلاح x منفی گلیف‌های RTL در CoreText (`gpui_apple`) |
 | `scripts/apply-patches.sh` | اختیاری: اعمال پچ سورس + تایپ‌چک (بدون بیلد) |
-| `scripts/build-zed-rtl.sh` | اختیاری: بیلد کامل `.app` از سورس (زمان‌بر) |
-| `docs/verification-v1.18.1.md` | شواهد تأیید (app/apply/check/test) |
+| `scripts/build-zed-rtl.sh` | بیلد کامل `.app` از سورس (زمان‌بر) |
+| `docs/verification-v1.27.0.md` | شواهد تأیید (build/apply/check/verify/run) |
 | `scripts/apply-settings.sh` | فعال‌سازی فوری فونت Vazirmatn (انجام شد) |
 | `settings/zed-rtl.settings.json` | قطعه تنظیمات فونت (JSONC) |
 | `tests/rtl_logic/` | تست مستقل منطق (`cargo test` / `cargo run`) |
@@ -198,33 +209,32 @@ Zed برنامه **نیتیو Rust + فریم‌ورک GPUI** است (نه Elect
 پچ‌ها کوچک و تک‌نقطه‌ای طراحی شده‌اند تا روی نسخه‌های بعدی هم بخورند:
 
 ```bash
-# ۱) ببین نسخه جدید چه تگی دارد (مثلاً v1.19.0) و سورس را بگیر
-git clone --branch v1.19.0 --depth 1 https://github.com/zed-industries/zed.git /tmp/zed-new
+# ۱) ببین نسخه جدید چه تگی دارد (مثلاً v1.28.0) و سورس را بگیر
+git clone --branch v1.28.0 --depth 1 https://github.com/zed-industries/zed.git /tmp/zed-new
 
 # ۲) پچ‌های فعلی را امتحان کن
-git -C /tmp/zed-new apply --check /path/to/ZED/patches/v1.18.1/*.patch
+git -C /tmp/zed-new apply --check /path/to/ZED/patches/v1.27.0/*.patch
 
 # ۳) اگر تمیز خورد: پوشه جدید بساز و همان‌ها را کپی کن
-mkdir -p patches/v1.19.0 && cp patches/v1.18.1/*.patch patches/v1.19.0/
+mkdir -p patches/v1.28.0 && cp patches/v1.27.0/*.patch patches/v1.28.0/
 
 # ۴) اگر نخورد (تغییر upstream):
 #   - فایل .rej را ببین، همان چند خط را دستی در سورس جدید اعمال کن
-#   - با `git diff` پچ تازه بساز و در patches/v1.19.0/ بگذار
+#   - با `git diff` پچ تازه بساز و در patches/v1.28.0/ بگذار
 #   - تست‌ها را دوباره سبز کن: (cd tests/rtl_logic && cargo test)
 
-# ۵) بیلد و نصب نسخه جدید RTL
-./scripts/build-zed-rtl.sh v1.19.0
+# ۵) بیلد و نصب نسخه جدید RTL (تگ پیش‌فرض = نسخهٔ نصب‌شده)
+./scripts/build-zed-rtl.sh v1.28.0
 ```
 
 اسکریپت خودش نبودِ پوشه `patches/<TAG>` را با خطای واضح گزارش می‌دهد.
 
-### مسیر اختیاری: بیلد `Zed-RTL.app` (به تصمیم کاربر انجام نمی‌شود)
+### مسیر بیلد `Zed-RTL.app`
 
-`apply-patches.sh` بیلد نمی‌گیرد. اگر روزی `.app` جدا خواستی،
-`scripts/build-zed-rtl.sh` همان مراحل را تا باندل ادامه می‌دهد:
+`apply-patches.sh` بیلد نمی‌گیرد. `scripts/build-zed-rtl.sh` همان مراحل را تا باندل ادامه می‌دهد:
 
-1. چک‌لیست: macOS، Xcode CLT، rustup (زنجیره ابزار از `rust-toolchain.toml` سورس،
-   مثلاً ۱.۹۷.۱، خودکار نصب می‌شود).
+1. چک‌لیست: macOS، Xcode CLT، rustup، و **Metal Toolchain** (زنجیره ابزار از
+   `rust-toolchain.toml` سورس، مثلاً ۱.۹۸.۱، خودکار نصب می‌شود).
 2. کلون کم‌عمق تگ خواسته‌شده در `~/src/zed-rtl-build` (قابل تنظیم با `--workdir`).
 3. اعمال همه `patches/<TAG>/*.patch` با `--check` اول (fail-fast).
 4. `./script/bundle-mac` رسمی Zed (همان مسیر CI؛ `cargo-bundle` fork خودش را نصب می‌کند).

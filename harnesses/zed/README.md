@@ -8,11 +8,17 @@ Zed را از سورس Rust با پچ‌های RTL فارسی و فونت وزی
 - خروجی RTL: `/Applications/Zed-RTL.app`
 - روش: `native-source-rust`
 - پروفایل: `مشترک با برنامهٔ اصلی (هم‌زمان اجرا نکنید)`
-- وضعیت در این مخزن: نسخهٔ مستند: 1.18.1؛ آخرین تأیید در این مخزن: هنوز انجام نشده
+- وضعیت در این مخزن: نسخهٔ مستند: 1.27.0؛ آخرین تأیید در این مخزن: 1.27.0 (build + verify + اجرا)
 
 ## پیش‌نیازها
 
 ابزارهای لازم: `cargo`، `rustc`، `git`، `xcodebuild`، `codesign`، `plutil`. macOS و Node.js 18+ برای CLI لازم است.
+
+کامپوننت **Xcode Metal Toolchain** هم لازم است (بیلد `gpui_apple` شیدرها را با `metal` کامپایل می‌کند). اگر نصب نباشد:
+
+```bash
+xcodebuild -downloadComponent MetalToolchain   # ~840 MB، یک‌بار
+```
 
 ## ساخت
 
@@ -26,7 +32,8 @@ Zed را از سورس Rust با پچ‌های RTL فارسی و فونت وزی
 
 ```bash
 cd harnesses/zed
-bash scripts/build-zed-rtl.sh
+bash scripts/build-zed-rtl.sh          # تگ پیش‌فرض = نسخهٔ نصب‌شدهٔ /Applications/Zed.app
+bash scripts/build-zed-rtl.sh v1.27.0  # یا تگ صریح
 ```
 
 اگر می‌خواهید فقط برنامه و دستور را ببینید و هیچ فایلی تغییر نکند:
@@ -52,6 +59,9 @@ plutil -extract CFBundleShortVersionString raw -o - "/Applications/Zed-RTL.app/C
 ```bash
 ./rtl-harness test zed
 ```
+
+تست منطق از `scripts/test-rtl-logic.sh` اجرا می‌شود و `CARGO_TARGET_DIR` را
+بیرون از مخزن می‌گذارد تا پوشهٔ `target/` داخل ریپو ساخته نشود.
 
 ## اجرا
 

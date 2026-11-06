@@ -5,7 +5,7 @@
 # Usage:
 #   ./scripts/build-zed-rtl.sh [TAG] [--workdir DIR] [--skip-build] [--no-install]
 #
-#   TAG          تگ نسخه Zed، مثلاً v1.18.1 (پیش‌فرض: v1.18.1)
+#   TAG          تگ نسخه Zed، مثلاً v1.27.0 (پیش‌فرض: نسخهٔ نصب‌شدهٔ /Applications/Zed.app)
 #   --workdir    مسیر checkout سورس (پیش‌فرض: ~/src/zed-rtl-build)
 #   --skip-build رد شدن از کامپایل (فقط اعمال پچ + باندل موجود را ری‌برند کن)
 #   --no-install فقط بساز، در /Applications نصب نکن
@@ -18,7 +18,10 @@
 
 set -euo pipefail
 
-TAG="${1:-v1.18.1}"
+# پیش‌فرض = نسخهٔ نصب‌شده؛ بعد از هر آپدیت، همان دستور قبلی نسخهٔ تازه را می‌سازد.
+INSTALLED_VERSION="$(plutil -extract CFBundleShortVersionString raw -o - "/Applications/Zed.app/Contents/Info.plist" 2>/dev/null || true)"
+DEFAULT_TAG="${INSTALLED_VERSION:+v${INSTALLED_VERSION}}"
+TAG="${1:-${DEFAULT_TAG:-v1.27.0}}"
 shift || true
 
 WORKDIR="${HOME}/src/zed-rtl-build"
@@ -58,6 +61,15 @@ command -v rustup >/dev/null || { echo "ERROR: rustup not found (https://rustup.
 command -v git >/dev/null || { echo "ERROR: git not found" >&2; exit 1; }
 xcode-select -p >/dev/null 2>&1 || { echo "ERROR: Xcode CLT missing (xcode-select --install)" >&2; exit 1; }
 
+# gpui_apple compiles shaders.metal in its build script; without the Metal
+# Toolchain component the release build dies late with a cryptic error.
+if xcodebuild -showComponent MetalToolchain 2>/dev/null | grep -q "Status: uninstalled"; then
+    echo "ERROR: Xcode Metal Toolchain is not installed." >&2
+    echo "Run this once, then re-run the build:" >&2
+    echo "    xcodebuild -downloadComponent MetalToolchain" >&2
+    exit 1
+fi
+
 # rustup shims must win over stray cargos (e.g. MacPorts /opt/local/bin/cargo),
 # otherwise rust-toolchain.toml is ignored and the build fails on MSRV.
 if [[ -d "${HOME}/.cargo/bin" ]]; then
@@ -72,8 +84,13 @@ if [[ ! -d "${WORKDIR}/.git" ]]; then
     git clone --branch "${TAG}" --depth 1 https://github.com/zed-industries/zed.git "${WORKDIR}"
 else
     echo "==> Fetching ${TAG} in existing ${WORKDIR}"
-    git -C "${WORKDIR}" fetch --depth 1 origin "tag ${TAG}"
-    git -C "${WORKDIR}" checkout -f "${TAG}"
+    if git -C "${WORKDIR}" rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
+        git -C "${WORKDIR}" checkout -f "${TAG}"
+    else
+        git -C "${WORKDIR}" fetch --depth 1 origin "+refs/tags/${TAG}:refs/tags/${TAG}"
+        git -C "${WORKDIR}" checkout -f "${TAG}"
+    fi
+    git -C "${WORKDIR}" clean -fdq
 fi
 
 # ── ۲) اعمال پچ‌ها ──────────────────────────────────────────────────
