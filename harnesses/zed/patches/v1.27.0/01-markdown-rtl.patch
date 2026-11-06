@@ -1,5 +1,5 @@
 diff --git a/crates/markdown/src/markdown.rs b/crates/markdown/src/markdown.rs
-index 44e732c..932bb03 100644
+index 44e732c..929aab0 100644
 --- a/crates/markdown/src/markdown.rs
 +++ b/crates/markdown/src/markdown.rs
 @@ -2,6 +2,7 @@ pub mod html;
@@ -247,11 +247,11 @@ index 44e732c..932bb03 100644
 -                    (wrapped_line_start + glyph.index, glyph.position.x)
 -                })
 -                .chain([(wrapped_line_end, unwrapped_layout.width)]);
-+            let base_row_top = wrapped_line_segment.row_top;
- 
+-
 -            let mut row_start = wrapped_line_start;
 -            let mut row_start_x = Pixels::ZERO;
--
++            let base_row_top = wrapped_line_segment.row_top;
+ 
 -            for (row_end, row_end_x) in row_ends {
 +            // Collect rows in vec-chunk order: x extents follow the legacy
 +            // cumulative chain (exactly what `paint_line` uses), logical
@@ -317,7 +317,32 @@ index 44e732c..932bb03 100644
                  let selection_start = rendered_start.max(row_start);
                  let selection_end = rendered_end.min(row_end);
  
-@@ -4665,8 +4825,6 @@ impl RenderedLine {
+@@ -4653,20 +4813,27 @@ impl RenderedLine {
+                         row_start_x,
+                         row_end_x,
+                     );
+-                    let x_for_index = |index| {
++                    // ZED-RTL: use visual boundaries (logical 0 = right edge
++                    // for visual-RTL rows, line end = left edge), then
++                    // normalize, so a selection covers the selected glyphs
++                    // instead of their complement.
++                    let x_for_boundary = |index| {
+                         line_bounds.left()
+                             + alignment_offset
+-                            + unwrapped_layout.x_for_index(index - wrapped_line_start)
++                            + unwrapped_layout.x_for_boundary(index - wrapped_line_start)
+                             - row_start_x
+                     };
++                    let mut selection_left = x_for_boundary(selection_start);
++                    let mut selection_right = x_for_boundary(selection_end);
++                    if selection_left > selection_right {
++                        std::mem::swap(&mut selection_left, &mut selection_right);
++                    }
+                     f(Bounds::from_corners(
+-                        point(x_for_index(selection_start), row_top),
+-                        point(x_for_index(selection_end), row_top + line_height),
++                        point(selection_left, row_top),
++                        point(selection_right, row_top + line_height),
                      ));
                  }
  
@@ -326,7 +351,7 @@ index 44e732c..932bb03 100644
                  row_top += line_height;
              }
          }
-@@ -4763,8 +4921,15 @@ impl RenderedLine {
+@@ -4763,8 +4930,15 @@ impl RenderedLine {
              let bounds = self.layout.bounds();
              let line_height = self.layout.line_height();
              let relative_y = (position.y - bounds.top()).max(px(0.));

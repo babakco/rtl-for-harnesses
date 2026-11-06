@@ -238,6 +238,32 @@ verify: ok — launched
 backup: /Applications/Zed-RTL.app.backup-20261106-223850
 ```
 
+## نشست هفتم — انتخاب متن و مکان‌نمای RTL (۱۴۰۵/۰۸/۱۶)
+
+گزارش کاربر: بخش انتخاب‌نشده هایلایت می‌شد و Backspace یک کاراکتر عقب‌تر را
+پاک می‌کرد. علت مشترک: استفاده از `x_for_index` برای مرزهای بصری در RTL.
+
+- `LineLayout::x_for_boundary(index)` اضافه شد: در visual-RTL، مرز
+  منطقی ۰ لبهٔ راست و مرز انتهای خط لبهٔ چپ است (لبهٔ گلیف قبلی)؛ برای
+  LTR دقیقاً رفتار قبلی.
+- `LineWithInvisibles::x_for_boundary` برای ادیتور؛ `paint_highlighted_range`
+  حالا محدودهٔ منطقی هر سطر (start/end) را به دو مرز بصری تبدیل و min/max
+  می‌کند. این هم ادیتور (کادر تایپ/فایل‌ها) و هم `RenderedText` markdown
+  (انتخاب پاسخ‌ها) را پوشش می‌دهد.
+- کرسر ادیتور هم از `x_for_boundary(column)` استفاده می‌کند؛ `x_for_index`
+  در RTL لبهٔ چپ گلیف همان ایندکس (یک مرز جلوتر) بود و باعث می‌شد مکان‌نما
+  جابه‌جا دیده شود و Backspace کاراکتر همسایه را پاک کند. cell width با
+  `abs()` و `em_advance` برای block cursor اصلاح شد.
+- تست‌ها: `test_x_for_boundary_rtl_selection_edges` (gpui) سبز؛
+  `cargo test -p markdown` ۱۹۳/۱۹۳؛ تست‌های editor RTL سبز.
+
+```text
+./rtl-harness build zed --yes --relaunch
+Finished `release` profile ... in 10m 47s / 7m 59s
+verify: ok — launched
+backup: /Applications/Zed-RTL.app.backup-20261107-000804
+```
+
 ## هشدارها و محدودیت‌ها
 
 - پروفایل `~/.config/zed` بین `Zed.app` و `Zed-RTL.app` مشترک است؛
