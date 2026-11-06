@@ -77,7 +77,29 @@ open "/Applications/Zed-RTL.app"
 
 ## بعد از آپدیت برنامهٔ اصلی
 
-برنامهٔ اصلی را به‌روزرسانی کنید، آن را ببندید و همان دستور ساخت را دوباره اجرا کنید. پچ‌ها از نسخهٔ اصلی بازسازی می‌شوند تا نسخهٔ قدیمی روی نسخهٔ جدید باقی نماند. اگر اسکریپت نسخه را رد کرد، `testedVersion` و README همین هارنس را بررسی کنید.
+برنامهٔ اصلی را به‌روزرسانی کنید، آن را ببندید و همان دستور ساخت را دوباره اجرا کنید. اسکریپت build تگ پیش‌فرض را از نسخهٔ نصب‌شده می‌خواند، سورس همان تگ را می‌گیرد، پچ‌های `patches/<TAG>/` را اعمال می‌کند و `Zed-RTL.app` را می‌سازد.
+
+```bash
+./rtl-harness detect
+./rtl-harness build zed --yes --relaunch
+./rtl-harness verify zed
+```
+
+اگر برای نسخهٔ جدید هنوز پوشهٔ پچ ساخته نشده یا پچ‌ها تمیز اعمال نمی‌شوند،
+**قبل از هر تغییری** این runbook را دنبال کنید:
+
+- [`docs/upgrade-runbook.fa.md`](docs/upgrade-runbook.fa.md) — گام‌به‌گام
+  ارتقا، نقشهٔ ۸ پچ، نقاط حساس upstream، تست‌ها، چک‌لیست بصری و rollback.
+
+خلاصهٔ مسیر:
+
+```bash
+TAG=v1.28.0
+mkdir -p harnesses/zed/patches/"$TAG"
+cp harnesses/zed/patches/v1.27.0/*.patch harnesses/zed/patches/"$TAG"/
+# تست اعمال روی clone تازه؛ اگر FAIL شد، .rej را دستی تطبیق بده
+# سپس cargo check/تست، build و verify
+```
 
 ## هشدارها
 
@@ -88,7 +110,9 @@ open "/Applications/Zed-RTL.app"
 ## فایل‌ها
 
 - `scripts/build-zed-rtl.sh` — نقطهٔ ورود
+- `docs/upgrade-runbook.fa.md` — runbook ارتقا به نسخهٔ جدید (۸ پچ، تست‌ها، چک‌لیست)
 - `docs/reference.fa.md` — مستندات اصلی (پاکسازی‌شده)
+- `docs/verification-v1.27.0.md` — شواهد build/verify و تست‌های نسخهٔ فعلی
 - `README.md` — همین راهنما
 
 ## مرجع

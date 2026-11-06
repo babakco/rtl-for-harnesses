@@ -45,7 +45,7 @@ open "/Applications/<RTL>.app"
 | Electron asar | asar دوباره باز/بسته می‌شود؛ `ElectronAsarIntegrity` و امضا بازسازی شوند |
 | Electron preload | مسیر preload و CSP را بررسی کنید؛ ممکن است نام فایل عوض شده باشد |
 | Framework asar (Codex) | integrity، entitlements و ترتیب امضا حساس است |
-| Rust (Zed) | مخزن/تگ Zed ممکن است عوض شده باشد؛ patchها را دوباره اعمال کنید |
+| Rust (Zed) | مخزن/تگ Zed ممکن است عوض شده باشد؛ runbook: `harnesses/zed/docs/upgrade-runbook.fa.md` |
 | Tauri (Cline) | نسخهٔ 0.0.45 مبنای patch است؛ نسخهٔ جدید ممکن است patch جدید بخواهد |
 | dylib (Copilot) | بعد از آپدیت، dylib باید دوباره تزریق و امضا شود |
 

@@ -28,18 +28,19 @@
 
 | کار | وضعیت |
 |---|---|
-| `Zed-RTL.app` در `/Applications` | ✅ **بیلد واقعی از سورس + ۷ پچ** (1.18.1، امضای strict معتبر) |
+| `Zed-RTL.app` در `/Applications` | ✅ **بیلد واقعی از سورس + ۸ پچ** (1.27.0، امضای strict معتبر) |
 | راست‌چین خودکار پاراگراف فارسی (پاسخ‌ها) | ✅ تأیید بصری کاربر |
 | کادر تایپ فارسی (راست‌چین + Vazirmatn ۱۷) | ✅ تأیید بصری کاربر |
 | جهت پایهٔ RTL برای پاراگراف مخلوط فارسی/انگلیسی (حتی با شروع انگلیسی/علامت) | ✅ پچ ۰۸ |
 | hit-test فضای خالی سمت چپ سطر RTL (کلیک باید انتهای پاراگراف باشد) | ✅ اصلاح `index_for_x` |
 | ترسیم کرسر فقط برای سطرهای visual-RTL (سطر انگلیسی داخل باکس فارسی) | ✅ اصلاح `layout_visible_cursors` |
+| RTL در ادیتور اصلی برای فایل‌های نوشتاری (`Markdown`/`Plain Text`/`Log`) | ✅ پچ ۰۳، تأیید بصری کاربر |
+| فاصلهٔ ۱em از لبهٔ راست در سطرهای راست‌چین (بدون بریدگی حرف اول) | ✅ `alignment_offset`، تأیید بصری کاربر |
 | اسپیس انتهایی (بدون پرش کلمات/کرسر) | ✅ تأیید بصری کاربر (پچ 07) |
 | فلش‌های بصری در سطر فارسی | ✅ تأیید بصری کاربر (پچ 06) |
 | فونت Vazirmatn در هر دو برنامه | ✅ انجام شد (via `settings.json` مشترک، `auto_update: false`) |
-| سوئیت‌ها (gpui_macos ۱۰، gpui ۲۶۷، markdown ۱۶۰، editor ۹۳۷) | ✅ همه سبز |
-| پروب CoreText (۸ رشته، برابر نسخه دست‌نخورده جز ۲ حالت اسپیس) | ✅ مستند در `docs/verification-v1.18.1.md` |
-| ارتقا به نسخه بعدی Zed | ➖ دستورالعمل در بخش ۴ (پچ‌ها تک‌نقطه‌ای، `apply --check` تمیز) |
+| سوئیت‌ها (markdown ۱۹۳، gpui line_layout ۱۲، editor RTL، harness ۴) | ✅ همه سبز |
+| ارتقا به نسخه بعدی Zed | ➖ [`docs/upgrade-runbook.fa.md`](upgrade-runbook.fa.md) |
 
 > بعد از اعمال تنظیمات، Zed را کامل ببند و دوباره باز کن تا فونت اعمال شود.
 > اولین اجرای `Zed-RTL.app`: راست‌کلیک → Open (به‌خاطر امضای ad-hoc).
@@ -230,50 +231,62 @@ Zed برنامه **نیتیو Rust + فریم‌ورک GPUI** است (نه Elect
 
 ## ۳. روش تأییدشده‌ها (شواهد، نه ادعا)
 
-1. **اعمال تمیز روی سورس واقعی**: هر دو پچ با
-   `git apply --check` روی فایل‌های استخراج‌شده از تگ `v1.18.1`
-   (`git show v1.18.1:crates/...`) سبز شدند.
-2. **سینتکس/فرمت**: فایل‌های پچ‌شده با `rustfmt --edition 2024 --check` بدون
-   خطا و بدون diff اضافه پاس شدند (Zed روی edition 2024 با let-chains است).
-3. **تست منطق**: `tests/rtl_logic` فایل واقعی `rtl.rs` را `include!` می‌کند:
-   `cargo test` → ۴ تست سبز؛ `cargo run` → ۱۴ سناریو (جمله انگلیسی‌شروع با
-   کلمه فارسی، تیتر، آیتم لیست، جدول، کد خالص، رشته خالی، ارقام…) همه سبز.
+1. **اعمال تمیز روی سورس واقعی**: هر ۸ پچ با `git apply --check` روی checkout
+   تازهٔ تگ `v1.27.0` تأیید شدند و بازسازی دوبارهٔ درخت خروجی
+   (`DIFF_IDENTICAL`) 확인 شد.
+2. **تایپ‌چک**: `cargo check -p markdown -p agent_ui -p editor -p gpui` و
+   `cargo check -p gpui_apple --features font-kit` بدون خطا پاس شدند
+   (تول‌چین پین‌شدهٔ سورس، در 1.27.0: `1.98.1`).
+3. **تست منطق RTL**: `tests/rtl_logic` فایل واقعی `rtl.rs` را `include!`
+   می‌کند: `cargo test` → ۴ تست سبز؛ سناریوها شامل جملهٔ انگلیسی‌شروع با
+   کلمهٔ فارسی، تیتر، آیتم لیست، جدول، کد خالص، رشتهٔ خالی و ارقام است.
 4. **اسکریپت تنظیمات**: روی کپی واقعی `~/.config/zed/settings.json` (که trailing
    comma هم داشت) تست شد؛ کلیدهای کاربر حفظ و ۸ کلید فونت مرج شد.
-5. **تایپ‌چک روی درخت واقعی**: `cargo check -p markdown` و `cargo check -p agent_ui`
-   با تول‌چین پین‌شده `۱.۹۷.۱` روی checkout تگ `v1.18.1` با هر دو پچ اعمال‌شده،
-   **بدون هیچ خطا** پاس شد (فقط وارنینگ ناسازگاری آینده در کرت third-party ‏`block`
-   که به پچ ربطی ندارد).
-   - نکته محیطی: اگر `cargo` دیگری (مثلاً MacPorts در `/opt/local/bin`) روی PATH
-     سایه بیندازد، `rust-toolchain.toml` نادیده گرفته می‌شود؛ اسکریپت بیلد حالا
-     `${HOME}/.cargo/bin` را اول PATH می‌گذارد.
+5. **تست‌های نسخهٔ 1.27.0**:
+   - `cargo test -p markdown` → ۱۹۳/۱۹۳
+   - `cargo test -p gpui --lib text_system::line_layout::tests` → ۱۲/۱۲
+   - `cargo test -p gpui_apple --features font-kit --lib text_system::tests`
+     → تست جهت پایهٔ RTL سبز
+   - `cargo test -p editor --lib element::tests::test_rtl` → تست‌های تراز
+     پاراگراف نوشتاری و inset راست سبز
+   - `./rtl-harness test zed` → ۴/۴
+   - `./rtl-harness verify zed` → `codesign: ok`, `verify: ok`
+6. **تأیید بصری کاربر (1.27.0)**: پاسخ‌های مدل، لیست‌ها، فایل `.md` و کادر
+   تایپ تأیید شدند؛ ایراد بریدگی لبهٔ راست هم با inset ۱em رفع شد.
 
 ---
 
 ## ۴. نسخه جدید Zed — دستورالعمل ارتقا (مهم)
 
-پچ‌ها کوچک و تک‌نقطه‌ای طراحی شده‌اند تا روی نسخه‌های بعدی هم بخورند:
+**مرجع کامل و گام‌به‌گام:** [`docs/upgrade-runbook.fa.md`](upgrade-runbook.fa.md)
+(شامل نقشهٔ ۸ پچ، نقاط حساس upstream، تست‌ها، چک‌لیست بصری و rollback).
+
+خلاصهٔ مسیر:
 
 ```bash
-# ۱) ببین نسخه جدید چه تگی دارد (مثلاً v1.28.0) و سورس را بگیر
-git clone --branch v1.28.0 --depth 1 https://github.com/zed-industries/zed.git /tmp/zed-new
+# ۰) بستن Zed و Zed-RTL، سپس دیدن نسخه/تگ
+plutil -extract CFBundleShortVersionString raw -o - /Applications/Zed.app/Contents/Info.plist
+git ls-remote --tags --sort=-v:refname https://github.com/zed-industries/zed.git | head
 
-# ۲) پچ‌های فعلی را امتحان کن
-git -C /tmp/zed-new apply --check /path/to/ZED/patches/v1.27.0/*.patch
+# ۱) پوشهٔ پچ نسخهٔ جدید (تگ با v)
+TAG=v1.28.0
+mkdir -p harnesses/zed/patches/"$TAG"
+cp harnesses/zed/patches/v1.27.0/*.patch harnesses/zed/patches/"$TAG"/
 
-# ۳) اگر تمیز خورد: پوشه جدید بساز و همان‌ها را کپی کن
-mkdir -p patches/v1.28.0 && cp patches/v1.27.0/*.patch patches/v1.28.0/
+# ۲) تست اعمال روی clone تازه؛ اگر FAIL شد .rej را دستی تطبیق بده
+git clone --branch "$TAG" --depth 1 https://github.com/zed-industries/zed.git /tmp/zed-rtl-upgrade
+for p in harnesses/zed/patches/"$TAG"/*.patch; do
+  git -C /tmp/zed-rtl-upgrade apply --check "$p" || echo "FAIL $p"
+done
 
-# ۴) اگر نخورد (تغییر upstream):
-#   - فایل .rej را ببین، همان چند خط را دستی در سورس جدید اعمال کن
-#   - با `git diff` پچ تازه بساز و در patches/v1.28.0/ بگذار
-#   - تست‌ها را دوباره سبز کن: (cd tests/rtl_logic && cargo test)
-
-# ۵) بیلد و نصب نسخه جدید RTL (تگ پیش‌فرض = نسخهٔ نصب‌شده)
-./scripts/build-zed-rtl.sh v1.28.0
+# ۳) تایپ‌چک/تست‌ها (در runbook) و سپس build
+./rtl-harness build zed --yes --relaunch
+./rtl-harness verify zed
 ```
 
 اسکریپت خودش نبودِ پوشه `patches/<TAG>` را با خطای واضح گزارش می‌دهد.
+تگ پیش‌فرض build همان نسخهٔ نصب‌شده است؛ برای تگ دیگر:
+`bash scripts/build-zed-rtl.sh v1.28.0`.
 
 ### مسیر بیلد `Zed-RTL.app`
 
@@ -301,23 +314,29 @@ mkdir -p patches/v1.28.0 && cp patches/v1.27.0/*.patch patches/v1.28.0/
 
 1. **جمله در برابر پاراگراف**: واحد چرخش در پاسخ‌ها «سطر رندرشده/پاراگراف» است.
    اگر یک پاراگراف چند جمله مخلوط داشته باشد، کل پاراگراف راست‌چین می‌شود ولی
-   ترتیب BiDi داخل آن (کدام کلمه کجا) را CoreText درست انجام می‌دهد. تقسیم یک
+   ترتیب BiDi داخل آن (کدام کلمه کجا) را CoreText انجام می‌دهد. تقسیم یک
    المنت متنی به دو تراز متفاوت بدون شکستن خط در GPUI ممکن نیست.
-2. **ورودی**: چرخش در سطح کل باکس است، نه پاراگراف‌به‌پاراگراف (محدودیت ذاتی
-   ادیتور تک‌ستونه Zed).
+2. **ورودی**: تراز کل باکس یک‌بار (بر اساس وجود فارسی در متن) تعیین می‌شود،
+   ولی جهت پایهٔ RTL برای هر سطر جداگانه اعمال می‌شود؛ سطر انگلیسی داخل
+   پیش‌نویس فارسی LTR می‌ماند.
 3. **بولت لیست‌ها**: برای آیتم‌های فارسی، ردیف معکوس می‌شود و نشانگر `•`/`-`
    یا شماره سمت راست می‌نشیند؛ متن هم راست‌چین است.
-4. **کد**: عمداً همیشه چپ‌چین (شامل رشته‌های فارسی داخل کد).
+4. **کد**: بافرهای کد (Rust/Python/…) همیشه LTR می‌مانند و بلوک کد در پاسخ‌های
+   چت هم چپ‌چین است. در فایل `.md`، خودِ فایل نوشتاری حساب می‌شود؛ اگر داخل
+   fenced code block فارسی باشد، فعلاً از قاعدهٔ نوشتاری (RTL) پیروی می‌کند.
 5. **همگام‌سازی تنظیمات**: Zed اصلی و Zed-RTL یک `settings.json` مشترک دارند؛
    فونت وزیرمتن در هر دو اعمال می‌شود (خواسته کاربر همین بود).
 
 ## ۶. بازگشت (Rollback)
 
-- حذف برنامه: `sudo rm -rf /Applications/Zed-RTL.app` (نسخه اصلی دست‌نخورده است).
+- نصب قبلی: پوشهٔ `/Applications/Zed-RTL.app.backup-*` را به
+  `/Applications/Zed-RTL.app` برگردانید (یا از Finder).
+- حذف کامل: `sudo rm -rf /Applications/Zed-RTL.app` (نسخه اصلی دست‌نخورده است).
 - تنظیمات: بکاپ‌های تاریخ‌دار کنار `settings.json` ساخته می‌شود
   (`settings.json.backup-*`)؛ کافی است برگردانی.
-- نصب مجدد بعد از آپدیت Zed: `./scripts/make-rtl-app-from-installed.sh`
-  (نسخه قبلی RTL را با پسوند تاریخ بکاپ می‌گیرد).
+- بازسازی از نسخهٔ فعلی: `./rtl-harness build zed --yes` (پچ‌های همان تگ).
+- اگر build جدید خراب بود، کامیت قبلی این مخزن را checkout کنید؛
+  `runbook` بخش ۹ را ببینید.
 
 ## ۷. تاریخچه تصمیم‌ها
 
