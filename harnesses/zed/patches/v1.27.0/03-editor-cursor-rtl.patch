@@ -1,8 +1,8 @@
 diff --git a/crates/editor/src/element.rs b/crates/editor/src/element.rs
-index 262ec45..74f56ec 100644
+index 262ec45..4853c7a 100644
 --- a/crates/editor/src/element.rs
 +++ b/crates/editor/src/element.rs
-@@ -363,6 +363,23 @@ pub enum SplitSide {
+@@ -363,6 +363,39 @@ pub enum SplitSide {
      Right,
  }
  
@@ -23,10 +23,26 @@ index 262ec45..74f56ec 100644
 +    })
 +}
 +
++/// ZED-RTL: prose buffers get per-paragraph RTL alignment; programming
++/// languages (and every other buffer type) keep the upstream LTR behavior.
++fn language_uses_rtl_paragraphs(name: &str) -> bool {
++    matches!(name, "Markdown" | "Plain Text" | "Log")
++}
++
++/// ZED-RTL: alignment for one display row. Only Left-aligned prose rows that
++/// actually contain RTL text flip; explicit center/right and code stay put.
++fn row_text_align(base: TextAlign, rtl_paragraphs: bool, text: &str) -> TextAlign {
++    if rtl_paragraphs && base == TextAlign::Left && text_contains_rtl(text) {
++        TextAlign::Right
++    } else {
++        base
++    }
++}
++
  impl EditorElement {
      pub(crate) const SCROLLBAR_WIDTH: Pixels = ui::EDITOR_SCROLLBAR_WIDTH;
  
-@@ -1211,14 +1228,41 @@ impl EditorElement {
+@@ -1211,14 +1244,41 @@ impl EditorElement {
                          [cursor_position.row().minus(visible_display_row_range.start) as usize];
                      let cursor_column = cursor_position.column() as usize;
  
@@ -35,23 +51,23 @@ index 262ec45..74f56ec 100644
 -                            .alignment_offset(self.style.text.text_align, text_hitbox.size.width);
 +                    let cursor_raw_x = cursor_row_layout.x_for_index(cursor_column);
 +                    let cursor_alignment_offset = cursor_row_layout
-+                        .alignment_offset(self.style.text.text_align, text_hitbox.size.width);
++                        .alignment_offset(cursor_row_layout.text_align, text_hitbox.size.width);
 +                    let mut cursor_character_x = cursor_raw_x + cursor_alignment_offset;
-+                    // ZED-RTL: in right-aligned editors (in practice only the
-+                    // agent input box, which flips when it holds Persian), a
-+                    // caret at the logical end of an RTL line belongs to the
-+                    // visual line end (left edge); at logical start, to the
-+                    // right edge. Only mirror rows whose glyphs actually run
-+                    // in visual-RTL order: a row starting with an English
-+                    // word keeps its visual start on the left even though the
-+                    // paragraph is right-aligned. Mid-line carets already
-+                    // resolve through the per-glyph indices.
++                    // ZED-RTL: in right-aligned rows (agent input or prose
++                    // paragraphs with Persian), a caret at the logical end of
++                    // an RTL line belongs to the visual line end (left edge);
++                    // at logical start, to the right edge. Only mirror rows
++                    // whose glyphs actually run in visual-RTL order: a row
++                    // starting with an English word keeps its visual start on
++                    // the left even though the paragraph is right-aligned.
++                    // Mid-line carets already resolve through per-glyph
++                    // indices.
 +                    let mut mirrored_rtl_boundary = false;
 +                    let cursor_row_is_visual_rtl =
 +                        cursor_row_layout.fragments.iter().any(|fragment| {
 +                            matches!(fragment, LineFragment::Text(shaped) if shaped.is_visual_rtl())
 +                        });
-+                    if self.style.text.text_align == TextAlign::Right
++                    if cursor_row_layout.text_align == TextAlign::Right
 +                        && cursor_row_is_visual_rtl
 +                    {
 +                        if cursor_raw_x >= cursor_row_layout.width {
@@ -65,20 +81,93 @@ index 262ec45..74f56ec 100644
 +                    }
                      let cursor_next_x = cursor_row_layout.x_for_index(cursor_column + 1)
                          + cursor_row_layout
-                             .alignment_offset(self.style.text.text_align, text_hitbox.size.width);
+-                            .alignment_offset(self.style.text.text_align, text_hitbox.size.width);
++                            .alignment_offset(cursor_row_layout.text_align, text_hitbox.size.width);
                      let mut cell_width = cursor_next_x - cursor_character_x;
 -                    if cell_width == Pixels::ZERO {
 +                    if mirrored_rtl_boundary || cell_width <= Pixels::ZERO {
                          cell_width = em_advance;
                      }
  
-@@ -7507,11 +7551,14 @@ impl LineWithInvisibles {
+@@ -3192,6 +3252,18 @@ impl EditorElement {
+             return Vec::new();
+         }
+ 
++        // ZED-RTL: only prose buffers (Markdown, plain text, logs, or an
++        // unknown/untitled buffer) get per-paragraph RTL alignment. Code
++        // buffers keep the upstream LTR editor behavior.
++        let rtl_paragraphs = snapshot
++            .buffer_snapshot()
++            .as_singleton()
++            .is_some_and(|buffer| {
++                buffer
++                    .language()
++                    .is_none_or(|language| language_uses_rtl_paragraphs(language.name().as_ref()))
++            });
++
+         // Show the placeholder when the editor is empty
+         if snapshot.is_empty() {
+             let font_size = style.text.font_size.to_pixels(window.rem_size());
+@@ -3231,6 +3303,7 @@ impl EditorElement {
+                         diagnostic_underline_severity_ranges: Vec::new(),
+                         point_diagnostics: Vec::new(),
+                         font_size,
++                        text_align: style.text.text_align,
+                     }
+                 })
+                 .collect()
+@@ -3251,6 +3324,7 @@ impl EditorElement {
+                 editor_width,
+                 is_row_soft_wrapped,
+                 bg_segments_per_row,
++                rtl_paragraphs,
+                 window,
+                 cx,
+             )
+@@ -3278,7 +3352,7 @@ impl EditorElement {
+                 scroll_pixel_position,
+                 row,
+                 content_origin,
+-                self.style.text.text_align,
++                line.text_align,
+                 content_width,
+                 &mut line_elements,
+                 window,
+@@ -6622,7 +6696,7 @@ impl EditorElement {
+                         let line_layout =
+                             &layout.position_map.line_layouts[row.minus(start_row) as usize];
+                         let alignment_offset =
+-                            line_layout.alignment_offset(layout.text_align, layout.content_width);
++                            line_layout.alignment_offset(line_layout.text_align, layout.content_width);
+                         HighlightedRangeLine {
+                             start_x: if row == range.start.row() {
+                                 layout.content_origin.x
+@@ -7423,6 +7497,10 @@ pub(crate) struct LineWithInvisibles {
+     len: usize,
+     pub(crate) width: Pixels,
+     font_size: Pixels,
++    /// ZED-RTL: alignment for this row. Prose rows containing Persian/Arabic
++    /// are right-aligned; code rows (and the editor's base alignment) stay
++    /// untouched.
++    text_align: TextAlign,
+ }
+ 
+ enum LineFragment {
+@@ -7458,6 +7536,7 @@ impl LineWithInvisibles {
+         text_width: Pixels,
+         is_row_soft_wrapped: impl Copy + Fn(usize) -> bool,
+         bg_segments_per_row: &[Vec<(Range<DisplayPoint>, Hsla)>],
++        rtl_paragraphs: bool,
+         window: &mut Window,
+         cx: &mut App,
+     ) -> Vec<Self> {
+@@ -7507,11 +7586,14 @@ impl LineWithInvisibles {
                      } else {
                          &Self::split_runs_by_bg_segments(&styles, segments, min_contrast, len)
                      };
 -                    let shaped_line = window.text_system().shape_line(
-+                    let rtl_base =
-+                        editor_style.text.text_align == TextAlign::Right && text_contains_rtl(&line);
++                    let rtl_base = text_contains_rtl(&line)
++                        && (rtl_paragraphs || editor_style.text.text_align == TextAlign::Right);
 +                    let shaped_line = window.text_system().shape_line_with_direction(
                          line.as_str().into(),
                          font_size,
@@ -88,13 +177,16 @@ index 262ec45..74f56ec 100644
                      );
                      width += shaped_line.width;
                      len += shaped_line.len;
-@@ -7604,11 +7651,14 @@ impl LineWithInvisibles {
+@@ -7604,11 +7686,17 @@ impl LineWithInvisibles {
                          } else {
                              &Self::split_runs_by_bg_segments(&styles, segments, min_contrast, len)
                          };
 -                        let shaped_line = window.text_system().shape_line(
-+                        let rtl_base = editor_style.text.text_align == TextAlign::Right
-+                            && text_contains_rtl(&line);
++                        let rtl_base = text_contains_rtl(&line)
++                            && (rtl_paragraphs
++                                || editor_style.text.text_align == TextAlign::Right);
++                        let row_align =
++                            row_text_align(editor_style.text.text_align, rtl_paragraphs, &line);
 +                        let shaped_line = window.text_system().shape_line_with_direction(
                              line.clone().into(),
                              font_size,
@@ -104,7 +196,51 @@ index 262ec45..74f56ec 100644
                          );
                          width += shaped_line.width;
                          len += shaped_line.len;
-@@ -8688,7 +8738,17 @@ impl Element for EditorElement {
+@@ -7624,6 +7712,7 @@ impl LineWithInvisibles {
+                             ),
+                             point_diagnostics: Vec::new(),
+                             font_size,
++                            text_align: row_align,
+                         });
+ 
+                         line.clear();
+@@ -7911,7 +8000,7 @@ impl LineWithInvisibles {
+         let line_height = layout.position_map.line_height;
+         let mut fragment_origin = content_origin
+             + point(
+-                self.alignment_offset(layout.text_align, layout.content_width)
++                self.alignment_offset(self.text_align, layout.content_width)
+                     - Pixels::from(layout.position_map.scroll_pixel_position.x),
+                 line_y,
+             );
+@@ -8121,7 +8210,7 @@ impl LineWithInvisibles {
+ 
+         let mut fragment_origin = content_origin
+             + point(
+-                self.alignment_offset(layout.text_align, layout.content_width)
++                self.alignment_offset(self.text_align, layout.content_width)
+                     - Pixels::from(layout.position_map.scroll_pixel_position.x),
+                 line_y,
+             );
+@@ -8132,7 +8221,7 @@ impl LineWithInvisibles {
+                     line.paint_background(
+                         fragment_origin,
+                         line_height,
+-                        TextAlign::Left,
++                        self.text_align,
+                         None,
+                         window,
+                         cx,
+@@ -8161,7 +8250,7 @@ impl LineWithInvisibles {
+     ) {
+         let line_origin = content_origin
+             + point(
+-                self.alignment_offset(layout.text_align, layout.content_width)
++                self.alignment_offset(self.text_align, layout.content_width)
+                     - Pixels::from(layout.position_map.scroll_pixel_position.x),
+                 line_y,
+             );
+@@ -8688,7 +8777,17 @@ impl Element for EditorElement {
  
                      // Offset the content_bounds from the text_bounds by the gutter margin (which
                      // is roughly half a character wide) to make hit testing work more like how we want.
@@ -123,3 +259,138 @@ index 262ec45..74f56ec 100644
                      let content_origin = text_hitbox.origin + content_offset;
  
                      let height_in_lines = f64::from(bounds.size.height / line_height);
+@@ -10014,7 +10113,6 @@ impl Element for EditorElement {
+                         em_advance,
+                         em_layout_width,
+                         snapshot,
+-                        text_align: self.style.text.text_align,
+                         content_width: text_hitbox.size.width,
+                         content_origin,
+                         gutter_hitbox: gutter_hitbox.clone(),
+@@ -10082,7 +10180,6 @@ impl Element for EditorElement {
+                         sticky_buffer_header,
+                         sticky_headers,
+                         expand_toggles,
+-                        text_align: self.style.text.text_align,
+                         content_width: text_hitbox.size.width,
+                     }
+                 })
+@@ -10303,7 +10400,6 @@ pub struct EditorLayout {
+     sticky_buffer_header: Option<AnyElement>,
+     sticky_headers: Option<header::StickyHeaders>,
+     document_colors: Option<(DocumentColorsRenderMode, Vec<(Range<DisplayPoint>, Hsla)>)>,
+-    text_align: TextAlign,
+     content_width: Pixels,
+ }
+ 
+@@ -10777,7 +10873,6 @@ pub(crate) struct PositionMap {
+     pub visible_row_range: Range<DisplayRow>,
+     pub line_layouts: Vec<LineWithInvisibles>,
+     pub snapshot: EditorSnapshot,
+-    pub text_align: TextAlign,
+     pub content_width: Pixels,
+     pub content_origin: gpui::Point<Pixels>,
+     pub text_hitbox: Hitbox,
+@@ -10846,7 +10941,7 @@ impl PositionMap {
+         let line_index = row.checked_sub(self.visible_row_range.start.0)?;
+         let line = self.line_layouts.get(line_index as usize)?;
+         let x = position.x + (self.scroll_position.x as f32 * self.em_layout_width)
+-            - line.alignment_offset(self.text_align, self.content_width);
++            - line.alignment_offset(line.text_align, self.content_width);
+         if x < Pixels::ZERO {
+             return None;
+         }
+@@ -10866,7 +10961,7 @@ impl PositionMap {
+             row.checked_sub(self.visible_row_range.start.0)
+             && let Some(line) = self.line_layouts.get(line_index as usize)
+         {
+-            let alignment_offset = line.alignment_offset(self.text_align, self.content_width);
++            let alignment_offset = line.alignment_offset(line.text_align, self.content_width);
+             let x_relative_to_text = x - alignment_offset;
+             if let Some(ix) = line.index_for_x(x_relative_to_text) {
+                 (ix as u32, px(0.))
+@@ -10914,7 +11009,7 @@ impl PositionMap {
+         let position = position - text_bounds.origin;
+         let x = position.x + (scroll_position.x as f32 * self.em_layout_width);
+ 
+-        let alignment_offset = line.alignment_offset(self.text_align, self.content_width);
++        let alignment_offset = line.alignment_offset(line.text_align, self.content_width);
+         let x_relative_to_text = x - alignment_offset;
+         let (column, x_overshoot_after_line_end) =
+             if let Some(ix) = line.index_for_x(x_relative_to_text) {
+@@ -10977,6 +11072,14 @@ pub fn layout_line(
+         diagnostics: snapshot.display_snapshot.diagnostics_visible(),
+     };
+     let chunks = snapshot.highlighted_chunks(row..row + DisplayRow(1), language_aware, style);
++    let rtl_paragraphs = snapshot
++        .buffer_snapshot()
++        .as_singleton()
++        .is_some_and(|buffer| {
++            buffer
++                .language()
++                .is_none_or(|language| language_uses_rtl_paragraphs(language.name().as_ref()))
++        });
+     LineWithInvisibles::from_chunks(
+         chunks,
+         style,
+@@ -10986,6 +11089,7 @@ pub fn layout_line(
+         text_width,
+         is_row_soft_wrapped,
+         &[],
++        rtl_paragraphs,
+         window,
+         cx,
+     )
+@@ -13335,6 +13439,7 @@ mod tests {
+                     px(500.),
+                     |_| false,
+                     &[],
++                    false,
+                     window,
+                     cx,
+                 );
+@@ -13959,6 +14064,36 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn test_rtl_row_alignment_for_prose_only() {
++        assert_eq!(
++            row_text_align(TextAlign::Left, true, "سلام دنیا"),
++            TextAlign::Right
++        );
++        assert_eq!(
++            row_text_align(TextAlign::Left, true, "Hello دنیا"),
++            TextAlign::Right
++        );
++        assert_eq!(
++            row_text_align(TextAlign::Left, true, "Hello world"),
++            TextAlign::Left
++        );
++        // Code buffers never flip, even with Persian strings.
++        assert_eq!(
++            row_text_align(TextAlign::Left, false, "let s = \"سلام\";"),
++            TextAlign::Left
++        );
++        // Explicit base alignment is preserved.
++        assert_eq!(
++            row_text_align(TextAlign::Right, true, "Hello"),
++            TextAlign::Right
++        );
++        assert!(language_uses_rtl_paragraphs("Markdown"));
++        assert!(language_uses_rtl_paragraphs("Plain Text"));
++        assert!(!language_uses_rtl_paragraphs("Rust"));
++        assert!(!language_uses_rtl_paragraphs("Python"));
++    }
++
+     #[test]
+     fn test_point_diagnostic_admission_preserves_covered_column() {
+         let mut line = LineWithInvisibles {
+@@ -13969,6 +14104,7 @@ mod tests {
+             len: 1,
+             width: px(3.25),
+             font_size: px(13.),
++            text_align: TextAlign::Left,
+         };
+         let underline = point_diagnostic_test_style(WARNING);
+         line.add_point_diagnostic(PointDiagnostic {

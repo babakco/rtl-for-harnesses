@@ -189,6 +189,39 @@ launched: /Applications/Zed-RTL.app
 
 بکاپ نسخهٔ قبلی: `/Applications/Zed-RTL.app.backup-20261106-213058`.
 
+## نشست چهارم — RTL در ادیتور اصلی برای فایل‌های نوشتاری (۱۴۰۵/۰۸/۱۵)
+
+درخواست: وقتی فایل `.md` یا نوشتاری باز می‌شود، پاراگراف‌های دارای فارسی
+راست‌چین و RTL باشند؛ فایل‌های کد دست‌نخورده بمانند.
+
+- `LineWithInvisibles` فیلد `text_align` گرفت. در `layout_lines`/`layout_line`
+  زبان بافر بررسی می‌شود: `Markdown`، `Plain Text`، `Log` (و بافر بدون زبان)
+  نوشتاری حساب می‌شوند؛ بقیه (Rust، Python، …) کد.
+- در `from_chunks` هر سطر نمایشی جداگانه: اگر نوشتاری باشد و RTL داشته باشد
+  `TextAlign::Right` می‌گیرد و با `shape_line_with_direction(..., rtl_base)`
+  شکل می‌گیرد. سطرهای انگلیسی خالص LTR می‌مانند.
+- paint، prepaint، کرسر، hit-test، selection و اینلای‌ها از تراز همان سطر
+  استفاده می‌کنند؛ `EditorLayout.text_align` و `PositionMap.text_align`
+  (که دیگر لازم نبودند) حذف شدند.
+- تست جدید: `test_rtl_row_alignment_for_prose_only` → سبز.
+
+```text
+cargo test -p editor --lib test_rtl_row_alignment_for_prose_only
+1 passed
+
+./rtl-harness build zed --yes --relaunch
+Finished `release` profile ... in 9m 49s
+Finished `release` profile ... in 7m 41s
+output:    /Applications/Zed-RTL.app
+version:   1.27.0
+bundle id: dev.zed.Zed-RTL
+codesign:  ok
+verify:    ok
+launched: /Applications/Zed-RTL.app
+```
+
+بکاپ نسخهٔ قبلی: `/Applications/Zed-RTL.app.backup-20261106-220415`.
+
 ## هشدارها و محدودیت‌ها
 
 - پروفایل `~/.config/zed` بین `Zed.app` و `Zed-RTL.app` مشترک است؛
