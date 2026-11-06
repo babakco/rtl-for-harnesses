@@ -1,5 +1,5 @@
 diff --git a/crates/markdown/src/markdown.rs b/crates/markdown/src/markdown.rs
-index 44e732c..f5d4103 100644
+index 44e732c..932bb03 100644
 --- a/crates/markdown/src/markdown.rs
 +++ b/crates/markdown/src/markdown.rs
 @@ -2,6 +2,7 @@ pub mod html;
@@ -38,7 +38,20 @@ index 44e732c..f5d4103 100644
          builder.pop_div();
          builder.pop_text_style();
      }
-@@ -3831,6 +3846,9 @@ struct MarkdownElementBuilder {
+@@ -2313,6 +2328,12 @@ impl MarkdownElement {
+     }
+ 
+     fn pop_markdown_list_item(&self, builder: &mut MarkdownElementBuilder) {
++        // ZED-RTL: an RTL list item reads from the right, so put the
++        // bullet/number on the right edge and let the content sit to its
++        // left. (The row is the div below the item's content div.)
++        if builder.current_block_rtl() {
++            builder.modify_parent_div(|el| el.flex_row_reverse());
++        }
+         builder.pop_div();
+         builder.pop_div();
+     }
+@@ -3831,6 +3852,9 @@ struct MarkdownElementBuilder {
      table: TableState,
      syntax_theme: Arc<SyntaxTheme>,
      highlights: MarkdownHighlights,
@@ -48,7 +61,7 @@ index 44e732c..f5d4103 100644
  }
  
  struct MarkdownHighlights {
-@@ -3950,6 +3968,34 @@ impl MarkdownElementBuilder {
+@@ -3950,6 +3974,34 @@ impl MarkdownElementBuilder {
              table: TableState::default(),
              syntax_theme,
              highlights,
@@ -83,7 +96,7 @@ index 44e732c..f5d4103 100644
          }
      }
  
-@@ -4017,6 +4063,8 @@ impl MarkdownElementBuilder {
+@@ -4017,6 +4069,8 @@ impl MarkdownElementBuilder {
          }
  
          self.div_stack.push(DivStackEntry::new(div));
@@ -92,7 +105,26 @@ index 44e732c..f5d4103 100644
      }
  
      fn push_root_block(&mut self, range: &Range<usize>, markdown_end: usize) {
-@@ -4129,6 +4177,13 @@ impl MarkdownElementBuilder {
+@@ -4097,6 +4151,18 @@ impl MarkdownElementBuilder {
+         }
+     }
+ 
++    /// ZED-RTL: modify the div immediately below the current one (the list
++    /// row while its content div is on top).
++    fn modify_parent_div(&mut self, f: impl FnOnce(AnyDiv) -> AnyDiv) {
++        self.flush_text();
++        if self.div_stack.len() >= 2 {
++            let ix = self.div_stack.len() - 2;
++            let mut entry = self.div_stack.remove(ix);
++            entry.div = f(entry.div);
++            self.div_stack.insert(ix, entry);
++        }
++    }
++
+     fn pop_root_block(
+         &mut self,
+         is_active: bool,
+@@ -4129,6 +4195,13 @@ impl MarkdownElementBuilder {
      fn pop_div(&mut self) {
          self.flush_text();
          let div = self.div_stack.pop().unwrap().div.into_any_element();
@@ -106,7 +138,7 @@ index 44e732c..f5d4103 100644
          self.append_child(div);
      }
  
-@@ -4210,6 +4265,14 @@ impl MarkdownElementBuilder {
+@@ -4210,6 +4283,14 @@ impl MarkdownElementBuilder {
          self.pending_line.text.push_str(text);
          self.current_source_index = source_range.end;
  
@@ -121,7 +153,7 @@ index 44e732c..f5d4103 100644
          // Compute the base text style once
          let text_style = self.text_style();
  
-@@ -4305,7 +4368,8 @@ impl MarkdownElementBuilder {
+@@ -4305,7 +4386,8 @@ impl MarkdownElementBuilder {
          };
  
          let mut checkbox_container = h_flex().w_full();
@@ -131,7 +163,7 @@ index 44e732c..f5d4103 100644
              TextAlign::Left => checkbox_container.justify_start(),
              TextAlign::Center => checkbox_container.justify_center(),
              TextAlign::Right => checkbox_container.justify_end(),
-@@ -4346,12 +4410,27 @@ impl MarkdownElementBuilder {
+@@ -4346,12 +4428,27 @@ impl MarkdownElementBuilder {
      }
  
      fn flush_text(&mut self) {
@@ -160,7 +192,7 @@ index 44e732c..f5d4103 100644
          let highlights = line
              .source_mappings
              .first()
-@@ -4360,7 +4439,9 @@ impl MarkdownElementBuilder {
+@@ -4360,7 +4457,9 @@ impl MarkdownElementBuilder {
                      .highlights_for_line(first_mapping.source_index..self.current_source_index)
              })
              .unwrap_or_default();
@@ -171,13 +203,41 @@ index 44e732c..f5d4103 100644
          let rendered_line = Rc::new(RenderedLine {
              layout: text.layout().clone(),
              visible_bounds: Cell::new(None),
-@@ -4628,22 +4709,69 @@ impl RenderedLine {
+@@ -4456,10 +4555,24 @@ impl Element for RenderedLineElement {
+         cx: &mut App,
+     ) {
+         let layout = self.text.layout();
+-        self.line.paint_code_chips(window);
+-        layout.paint_background(window, cx).log_err();
+-        self.line.paint_highlights(window);
+-        layout.paint_foreground(window, cx).log_err();
++        // ZED-RTL: paint with THIS line's alignment. `StyledText` reads the
++        // ambient window text style at paint time, which is the enclosing
++        // div; tight list items and table cells have no paragraph div of
++        // their own, so relying on the div alone leaves their Persian text
++        // painted left even though `RenderedLine.text_align` is Right.
++        let text_align = self.line.text_align;
++        window.with_text_style(
++            Some(TextStyleRefinement {
++                text_align: Some(text_align),
++                ..Default::default()
++            }),
++            |window| {
++                self.line.paint_code_chips(window);
++                layout.paint_background(window, cx).log_err();
++                self.line.paint_highlights(window);
++                layout.paint_foreground(window, cx).log_err();
++            },
++        );
+     }
+ }
+ 
+@@ -4628,22 +4741,69 @@ impl RenderedLine {
              let unwrapped_layout = &wrapped_line.unwrapped_layout;
              let wrapped_line_start = wrapped_line_segment.start;
              let wrapped_line_end = wrapped_line_segment.end;
 -            let mut row_top = wrapped_line_segment.row_top;
-+            let base_row_top = wrapped_line_segment.row_top;
- 
+-
 -            let row_ends = wrapped_line
 -                .wrap_boundaries()
 -                .iter()
@@ -187,7 +247,8 @@ index 44e732c..f5d4103 100644
 -                    (wrapped_line_start + glyph.index, glyph.position.x)
 -                })
 -                .chain([(wrapped_line_end, unwrapped_layout.width)]);
--
++            let base_row_top = wrapped_line_segment.row_top;
+ 
 -            let mut row_start = wrapped_line_start;
 -            let mut row_start_x = Pixels::ZERO;
 -
@@ -256,7 +317,7 @@ index 44e732c..f5d4103 100644
                  let selection_start = rendered_start.max(row_start);
                  let selection_end = rendered_end.min(row_end);
  
-@@ -4665,8 +4793,6 @@ impl RenderedLine {
+@@ -4665,8 +4825,6 @@ impl RenderedLine {
                      ));
                  }
  
@@ -265,7 +326,7 @@ index 44e732c..f5d4103 100644
                  row_top += line_height;
              }
          }
-@@ -4763,8 +4889,15 @@ impl RenderedLine {
+@@ -4763,8 +4921,15 @@ impl RenderedLine {
              let bounds = self.layout.bounds();
              let line_height = self.layout.line_height();
              let relative_y = (position.y - bounds.top()).max(px(0.));

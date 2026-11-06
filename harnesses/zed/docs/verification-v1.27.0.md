@@ -161,6 +161,34 @@ launched: /Applications/Zed-RTL.app
 پچ‌ها الان هشت عدد هستند (`01` تا `08`) و هر هشت روی checkout تازهٔ
 `v1.27.0` با `git apply --check` تأیید و بازسازی شدند (`DIFF_IDENTICAL`).
 
+## نشست سوم — paint تراز هر خط و بولت راست‌چین (۱۴۰۵/۰۸/۱۵)
+
+گزارش کاربر نشان داد متن **لیست‌های tight** (بدون پاراگراف صریح) و سلول‌های
+جدول همچنان چپ‌چین می‌ماند: `RenderedLine.text_align` درست بود، ولی
+`StyledText` هنگام paint تراز را از `window.text_style()` (div والد) می‌گرفت
+و این divها هیچ‌وقت `text_right` نمی‌شدند.
+
+- `RenderedLineElement::paint` حالا با `window.with_text_style` تراز
+  `RenderedLine.text_align` همان خط را اعمال می‌کند؛ پس لیست tight، جدول،
+  HTML block و پاراگراف یکسان رفتار می‌کنند.
+- `pop_markdown_list_item` برای آیتم فارسی ردیف را با `flex_row_reverse`
+  معکوس می‌کند تا بولت/شماره سمت راست بنشیند.
+- تست‌ها: `cargo test -p markdown` → **۱۹۳/۱۹۳**.
+
+```text
+./rtl-harness build zed --yes --relaunch
+Finished `release` profile ... in 9m 51s
+Finished `release` profile ... in 7m 08s
+output:    /Applications/Zed-RTL.app
+version:   1.27.0
+bundle id: dev.zed.Zed-RTL
+codesign:  ok
+verify:    ok
+launched: /Applications/Zed-RTL.app
+```
+
+بکاپ نسخهٔ قبلی: `/Applications/Zed-RTL.app.backup-20261106-213058`.
+
 ## هشدارها و محدودیت‌ها
 
 - پروفایل `~/.config/zed` بین `Zed.app` و `Zed-RTL.app` مشترک است؛
