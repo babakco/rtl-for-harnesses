@@ -13,18 +13,25 @@
   (کپی + هویت جدا + امضای ad-hoc + فونت Vazirmatn).
   بیلد نهایی از سورس با هشت پچ انجام می‌شود.
 
-## وضعیت (آخرین به‌روزرسانی: ۱۴۰۵/۰۸/۱۵ — Zed 1.27.0 ✅)
+## وضعیت (آخرین به‌روزرسانی: ۱۴۰۵/۰۸/۱۶ — Zed 1.27.0 ✅)
 
 > **نسخهٔ فعلی:** `patches/v1.27.0/` (۸ پچ) روی سورس تگ `v1.27.0` تمیز اعمال
-> می‌شود، `cargo check` کرت‌های تغییریافته و سوئیت markdown (۱۹۳ تست) سبز
-> است، و `Zed-RTL.app` در `/Applications` با `verify: ok` نصب شده است.
+> می‌شود، `cargo check` کرت‌های تغییریافته و سوئیت‌های markdown/gpui/editor
+> سبز هستند، و `Zed-RTL.app` در `/Applications` با `verify: ok` نصب شده است.
 > جابه‌جایی‌های مهم نسبت به پورت اولیه: پچ ۰۷ از `crates/gpui_macos` به
 > `crates/gpui_apple/src/text_system.rs` منتقل شد، پچ ۰۸ (جهت پایهٔ RTL)
-> اضافه شد، و hit-test/کرسر سطرهای RTL اصلاح شدند.
+> اضافه شد، RTL ادیتور برای فایل‌های نوشتاری آمد، و انتخاب/کرسر با
+> `x_for_boundary` اصلاح شد.
 
-> **بهترین نسخه تولیدشده تا اینجا (تأیید کاربر):** بیلد v9 روی `v1.18.1`
-> — تگ `zed-rtl-v1.18.1-v9` — نصب‌شده در `/Applications/Zed-RTL.app`.
-> وضعیت آخر برای `v1.27.0` در `docs/verification-v1.27.0.md` ثبت شده است.
+> **نسخهٔ پایدار فعلی:** `Zed-RTL` روی **1.27.0** (بیلد ۱۴۰۵/۰۸/۱۶).
+> تاریخچه: نسخهٔ اولیه روی `v1.18.1` (تگ `zed-rtl-v1.18.1-v9`) ساخته شد.
+> شواهد کامل در `docs/verification-v1.27.0.md` است.
+
+| بیلد/تغییر | مقدار |
+|---|---|
+| آخرین بیلد | `/Applications/Zed-RTL.app` — 1.27.0، `verify: ok` |
+| بکاپ قبلی | `/Applications/Zed-RTL.app.backup-20261107-000804` |
+| کامیت‌های کلیدی | `b850537` پایه، `a195087` جهت/کرسر، `2760bff` ادیتور، `cd6391c` inset، `724e33d` انتخاب/کرسر |
 
 | کار | وضعیت |
 |---|---|
@@ -41,7 +48,7 @@
 | اسپیس انتهایی (بدون پرش کلمات/کرسر) | ✅ تأیید بصری کاربر (پچ 07) |
 | فلش‌های بصری در سطر فارسی | ✅ تأیید بصری کاربر (پچ 06) |
 | فونت Vazirmatn در هر دو برنامه | ✅ انجام شد (via `settings.json` مشترک، `auto_update: false`) |
-| سوئیت‌ها (markdown ۱۹۳، gpui line_layout ۱۲، editor RTL، harness ۴) | ✅ همه سبز |
+| سوئیت‌ها (markdown ۱۹۳، gpui line_layout ۱۳، editor RTL، harness ۴) | ✅ همه سبز |
 | ارتقا به نسخه بعدی Zed | ➖ [`docs/upgrade-runbook.fa.md`](upgrade-runbook.fa.md) |
 
 > بعد از اعمال تنظیمات، Zed را کامل ببند و دوباره باز کن تا فونت اعمال شود.
@@ -52,18 +59,21 @@
 | مسیر | توضیح |
 |---|---|
 | `README.md` | همین راهنما — تمام دانش پروژه اینجاست |
-| `scripts/make-rtl-app-from-installed.sh` | **اسکریپت اصلی**: ساخت `Zed-RTL.app` از نسخه نصب‌شده |
+| `scripts/build-zed-rtl.sh` | **اسکریپت اصلی**: clone تگ، اعمال پچ‌ها، بیلد/باندل/نصب |
+| `scripts/make-rtl-app-from-installed.sh` | فقط fallback ظاهری (کپی نسخه نصب‌شده + فونت/هویت؛ RTL واقعی نیست) |
 | `patches/new-files/rtl.rs` | ماژول کمکی تشخیص RTL (مسیر اختیاری سورس) |
 | `patches/v1.27.0/01-markdown-rtl.patch` | پاسخ‌های ایجنت: تشخیص RTL + تراز **بلاک** پاراگراف/تیتر |
 | `patches/v1.27.0/02-message-editor-rtl.patch` | کادر تایپ: چرخش باکس + فونت مستقیم Vazirmatn |
-| `patches/v1.27.0/03-editor-cursor-rtl.patch` | کرسر: انتهای منطقی سطر RTL به لبه چپ، ابتدای آن به لبه راست |
+| `patches/v1.27.0/03-editor-cursor-rtl.patch` | ادیتور: تراز هر سطر نوشتاری، `x_for_boundary` برای کرسر/انتخاب/hit-test، inset راست ۱em |
 | `patches/v1.27.0/04-agent-thread-padding.patch` | فاصلهٔ راست حباب پیام کاربر برای overlay اسکرول‌بار |
-| `patches/v1.27.0/05-gpui-rtl-rows.patch` | چیدمان/ترسیم سطرهای RTL (بالا-به-پایین، hit-test، wrap واژه‌ای) |
+| `patches/v1.27.0/05-gpui-rtl-rows.patch` | چیدمان/ترسیم سطرهای RTL، `x_for_index`/`index_for_x`/`x_for_boundary`، wrap واژه‌ای |
 | `patches/v1.27.0/06-editor-arrows-rtl.patch` | فلش‌های چپ/راست در سطر فارسی (حرکت بصری) |
 | `patches/v1.27.0/07-gpui-apple-rtl-space.patch` | اصلاح x منفی گلیف‌های RTL در CoreText (`gpui_apple`) |
 | `patches/v1.27.0/08-gpui-rtl-direction.patch` | جهت پایهٔ پاراگراف RTL برای متن مخلوط فارسی/انگلیسی (CoreText + plumbing در gpui) |
 | `scripts/apply-patches.sh` | اختیاری: اعمال پچ سورس + تایپ‌چک (بدون بیلد) |
 | `scripts/build-zed-rtl.sh` | بیلد کامل `.app` از سورس (زمان‌بر) |
+| `scripts/test-rtl-logic.sh` | تست منطق RTL با target بیرون از مخزن |
+| `docs/upgrade-runbook.fa.md` | **runbook ارتقا** — نقشهٔ ۸ پچ، تست‌ها، چک‌لیست، rollback |
 | `docs/verification-v1.27.0.md` | شواهد تأیید (build/apply/check/verify/run) |
 | `scripts/apply-settings.sh` | فعال‌سازی فوری فونت Vazirmatn (انجام شد) |
 | `settings/zed-rtl.settings.json` | قطعه تنظیمات فونت (JSONC) |
@@ -255,7 +265,8 @@ Zed برنامه **نیتیو Rust + فریم‌ورک GPUI** است (نه Elect
    comma هم داشت) تست شد؛ کلیدهای کاربر حفظ و ۸ کلید فونت مرج شد.
 5. **تست‌های نسخهٔ 1.27.0**:
    - `cargo test -p markdown` → ۱۹۳/۱۹۳
-   - `cargo test -p gpui --lib text_system::line_layout::tests` → ۱۲/۱۲
+   - `cargo test -p gpui --lib text_system::line_layout::tests` → ۱۳/۱۳
+     (شامل `test_x_for_boundary_rtl_selection_edges`)
    - `cargo test -p gpui_apple --features font-kit --lib text_system::tests`
      → تست جهت پایهٔ RTL سبز
    - `cargo test -p editor --lib element::tests::test_rtl` → تست‌های تراز

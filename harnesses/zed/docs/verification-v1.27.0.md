@@ -262,7 +262,12 @@ backup: /Applications/Zed-RTL.app.backup-20261106-223850
 Finished `release` profile ... in 10m 47s / 7m 59s
 verify: ok — launched
 backup: /Applications/Zed-RTL.app.backup-20261107-000804
+commit: 724e33d
 ```
+
+وضعیت فعلی: انتخاب و کرسر اصلاح شده‌اند و منتظر تأیید بصری نهایی کاربر
+هستند؛ بقیهٔ موارد در جدول `reference.fa.md` تأییدشده‌اند. برای نسخهٔ
+بعدی، `docs/upgrade-runbook.fa.md` مسیر کامل را دارد.
 
 ## هشدارها و محدودیت‌ها
 
