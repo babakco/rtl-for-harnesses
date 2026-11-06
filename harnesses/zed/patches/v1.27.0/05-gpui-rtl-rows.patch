@@ -108,10 +108,54 @@ index 5691782..6437aac 100644
                  prev_glyph_position = glyph.position;
  
 diff --git a/crates/gpui/src/text_system/line_layout.rs b/crates/gpui/src/text_system/line_layout.rs
-index 1fcbec7..a07866d 100644
+index 1fcbec7..af4b628 100644
 --- a/crates/gpui/src/text_system/line_layout.rs
 +++ b/crates/gpui/src/text_system/line_layout.rs
-@@ -104,28 +104,41 @@ impl LineLayout {
+@@ -59,18 +59,35 @@ pub struct ShapedGlyph {
+ impl LineLayout {
+     /// The index for the character at the given x coordinate
+     pub fn index_for_x(&self, x: Pixels) -> Option<usize> {
++        // ZED-RTL: when glyphs are in visual-RTL order, x coordinates ascend
++        // from the logical end (left edge) to the logical start (right edge).
++        // Callers interpret `None` as "past the line end" and map it to
++        // `len`, so the outside-line clamps must be mirrored too: clicking in
++        // the blank area left of a right-aligned Persian line must land at
++        // the paragraph end, not at index 0.
++        let visual_rtl = self.is_visual_rtl();
+         if x >= self.width {
+-            None
+-        } else {
+-            for run in self.runs.iter().rev() {
+-                for glyph in run.glyphs.iter().rev() {
+-                    if glyph.position.x <= x {
+-                        return Some(glyph.index);
+-                    }
++            return if visual_rtl { Some(0) } else { None };
++        }
++        if x < px(0.) {
++            return if visual_rtl { None } else { Some(0) };
++        }
++
++        for run in self.runs.iter().rev() {
++            for glyph in run.glyphs.iter().rev() {
++                if glyph.position.x <= x {
++                    return Some(glyph.index);
+                 }
+             }
+-            Some(0)
+         }
++        Some(0)
++    }
++
++    /// True when this line's glyphs run in visual right-to-left order, i.e.
++    /// the first painted glyph carries a later logical index than the last.
++    /// See [`glyphs_run_visual_rtl`].
++    pub fn is_visual_rtl(&self) -> bool {
++        glyphs_run_visual_rtl(&self.runs)
+     }
+ 
+     /// closest_index_for_x returns the character boundary closest to the given x coordinate
+@@ -104,28 +121,41 @@ impl LineLayout {
          self.len
      }
  
@@ -161,7 +205,7 @@ index 1fcbec7..a07866d 100644
      }
  
      /// Split this layout at a byte index, returning `(prefix, suffix)`.
-@@ -301,6 +314,69 @@ impl WrappedLineLayout {
+@@ -301,6 +331,69 @@ impl WrappedLineLayout {
          self.unwrapped_layout.len
      }
  
@@ -231,7 +275,7 @@ index 1fcbec7..a07866d 100644
      /// The width of this line, in pixels, whether or not it was wrapped.
      pub fn width(&self) -> Pixels {
          self.wrap_width
-@@ -372,7 +448,17 @@ impl WrappedLineLayout {
+@@ -372,7 +465,17 @@ impl WrappedLineLayout {
          line_height: Pixels,
          closest: bool,
      ) -> Result<usize, usize> {
@@ -250,7 +294,7 @@ index 1fcbec7..a07866d 100644
  
          let wrapped_line_start_index;
          let wrapped_line_start_x;
-@@ -426,28 +512,63 @@ impl WrappedLineLayout {
+@@ -426,28 +529,63 @@ impl WrappedLineLayout {
  
      /// Returns the pixel position for the given byte index.
      pub fn position_for_index(&self, index: usize, line_height: Pixels) -> Option<Point<Pixels>> {
@@ -336,7 +380,7 @@ index 1fcbec7..a07866d 100644
              }
          }
  
-@@ -455,6 +576,27 @@ impl WrappedLineLayout {
+@@ -455,6 +593,27 @@ impl WrappedLineLayout {
      }
  }
  
@@ -364,7 +408,102 @@ index 1fcbec7..a07866d 100644
  pub(crate) struct LineLayoutCache {
      state: RefCell<LineLayoutCacheState>,
      platform_text_system: Arc<dyn PlatformTextSystem>,
-@@ -940,4 +1082,151 @@ mod tests {
+@@ -573,6 +732,7 @@ impl LineLayoutCache {
+         runs: &[FontRun],
+         wrap_width: Option<Pixels>,
+         max_lines: Option<usize>,
++        rtl_base: bool,
+     ) -> Arc<WrappedLineLayout>
+     where
+         Text: AsRef<str>,
+@@ -585,6 +745,7 @@ impl LineLayoutCache {
+             runs,
+             wrap_width,
+             force_width: None,
++            rtl_base,
+         } as &dyn AsCacheKeyRef;
+ 
+         let state = self.state.borrow();
+@@ -605,7 +766,8 @@ impl LineLayoutCache {
+         } else {
+             drop(state);
+             let text = SharedString::from(text);
+-            let unwrapped_layout = self.layout_line::<&SharedString>(&text, font_size, runs, None);
++            let unwrapped_layout =
++                self.layout_line::<&SharedString>(&text, font_size, runs, None, rtl_base);
+             let wrap_boundaries = if let Some(wrap_width) = wrap_width {
+                 unwrapped_layout.compute_wrap_boundaries(text.as_ref(), wrap_width, max_lines)
+             } else {
+@@ -622,6 +784,7 @@ impl LineLayoutCache {
+                 runs: SmallVec::from(runs),
+                 wrap_width,
+                 force_width: None,
++                rtl_base,
+             });
+ 
+             let mut state = self.state.borrow_mut();
+@@ -641,6 +804,7 @@ impl LineLayoutCache {
+         font_size: Pixels,
+         runs: &[FontRun],
+         force_width: Option<Pixels>,
++        rtl_base: bool,
+     ) -> Arc<LineLayout>
+     where
+         Text: AsRef<str>,
+@@ -653,6 +817,7 @@ impl LineLayoutCache {
+             runs,
+             wrap_width: None,
+             force_width,
++            rtl_base,
+         } as &dyn AsCacheKeyRef;
+ 
+         let state = self.state.borrow();
+@@ -672,9 +837,9 @@ impl LineLayoutCache {
+             layout
+         } else {
+             let text = SharedString::from(text);
+-            let mut layout = self
+-                .platform_text_system
+-                .layout_line(&text, font_size, runs);
++            let mut layout = self.platform_text_system.layout_line_with_direction(
++                &text, font_size, runs, rtl_base,
++            );
+ 
+             if let Some(force_width) = force_width {
+                 apply_force_width_to_layout(&mut layout, force_width);
+@@ -686,6 +851,7 @@ impl LineLayoutCache {
+                 runs: SmallVec::from(runs),
+                 wrap_width: None,
+                 force_width,
++                rtl_base,
+             });
+             let layout = Arc::new(layout);
+             current_frame.lines.insert(key.clone(), layout.clone());
+@@ -761,6 +927,7 @@ struct CacheKey {
+     runs: SmallVec<[FontRun; 1]>,
+     wrap_width: Option<Pixels>,
+     force_width: Option<Pixels>,
++    rtl_base: bool,
+ }
+ 
+ #[derive(Copy, Clone, PartialEq, Eq, Hash)]
+@@ -770,6 +937,7 @@ struct CacheKeyRef<'a> {
+     runs: &'a [FontRun],
+     wrap_width: Option<Pixels>,
+     force_width: Option<Pixels>,
++    rtl_base: bool,
+ }
+ 
+ impl PartialEq for dyn AsCacheKeyRef + '_ {
+@@ -794,6 +962,7 @@ impl AsCacheKeyRef for CacheKey {
+             runs: self.runs.as_slice(),
+             wrap_width: self.wrap_width,
+             force_width: self.force_width,
++            rtl_base: self.rtl_base,
+         }
+     }
+ }
+@@ -940,4 +1109,171 @@ mod tests {
          let positions = glyph_x_positions(&layout);
          assert_eq!(positions, vec![0.5, 0.5]);
      }
@@ -514,6 +653,26 @@ index 1fcbec7..a07866d 100644
 +        // LTR vec unchanged (first match == min match).
 +        let ltr = make_wrapped_ltr();
 +        assert_eq!(ltr.unwrapped_layout.x_for_index(4), px(20.));
++    }
++
++    #[test]
++    fn test_rtl_index_for_x_outside_line_maps_to_logical_edges() {
++        // A right-aligned RTL row has its logical end at the LEFT edge and its
++        // logical start at the RIGHT edge. `index_for_x` must mirror its
++        // outside-line clamps; otherwise clicking the blank left area of a
++        // Persian paragraph sends the caret to index 0 (the first characters)
++        // instead of the paragraph end.
++        let rtl = make_wrapped_rtl();
++        let layout = &rtl.unwrapped_layout;
++        // Left of the line: `None` means "past the end" -> caller uses `len`.
++        assert_eq!(layout.index_for_x(px(-1.)), None);
++        // Right of the line: the logical start.
++        assert_eq!(layout.index_for_x(px(101.)), Some(0));
++
++        // LTR keeps the legacy clamps exactly.
++        let ltr = make_wrapped_ltr();
++        assert_eq!(ltr.unwrapped_layout.index_for_x(px(-1.)), Some(0));
++        assert_eq!(ltr.unwrapped_layout.index_for_x(px(101.)), None);
 +    }
  }
 diff --git a/crates/gpui/src/text_system/line_wrapper.rs b/crates/gpui/src/text_system/line_wrapper.rs

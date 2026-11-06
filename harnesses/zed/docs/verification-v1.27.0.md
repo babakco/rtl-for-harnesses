@@ -47,6 +47,24 @@ Slug: `zed`
 - امضای `WrappedLineLayout::position_for_index` کمی عوض شده بود
   (`line_end_indices` بدون `mut`)؛ بدنهٔ پچ روی نسخهٔ جدید بازنویسی شد.
 - هانک تست موقت `zed_rtl_tmp_row_order` (که در پچ قدیمی بود) حذف شد.
+- **پچ ۰۸ (جدید):** جهت پایهٔ RTL برای پاراگراف‌های مخلوط فارسی/انگلیسی.
+  `PlatformTextSystem::layout_line_with_direction` (متد پیش‌فرض) +
+  پیاده‌سازی macOS با `kCTWritingDirectionAttributeName` مقدار
+  `RTL | Embedding`؛ پرچم از `StyledText::with_rtl_base` به
+  `shape_line_with_direction`/`shape_text_with_direction` می‌رسد و در کلید
+  کش layout هم ثبت می‌شود. markdown فقط پاراگراف‌های غیرکد دارای RTL را
+  RTL-base می‌کند؛ ادیتور پیام به‌ازای هر سطر.
+- **اصلاح hit-test:** `LineLayout::index_for_x` برای سطر visual-RTL، کلیک
+  در فضای خالی سمت چپ را به انتهای پاراگراف (`None` → `len`) و کلیک سمت
+  راست را به ابتدا (`0`) نگاشت می‌کند. تست جدید:
+  `test_rtl_index_for_x_outside_line_maps_to_logical_edges` (اول قرمز روی
+  منطق قدیمی، بعد سبز).
+- **اصلاح کرسر:** `layout_visible_cursors` به‌جای «هر حرف فارسی در هر
+  fragment»، از `is_visual_rtl` همان سطر استفاده می‌کند و عرض سلول کرسر
+  در لبه‌های آینه‌شده اصلاح شد.
+- **رگرسیون تصویر:** شرط `pr_4` فقط برای فلیپ Left→Right اعمال می‌شود
+  (`block_needs_rtl_flip`)، نه برای `align="right"` صریح؛ تست
+  `test_images_in_html_blocks_follow_text_align` دوباره سبز شد.
 
 ## تایپ‌چک
 
@@ -99,13 +117,59 @@ slug  source   output   output bundle id    status
 zed   1.27.0   1.27.0   dev.zed.Zed-RTL     ok
 ```
 
+## نشست دوم — اصلاح کرسر و جهت پایهٔ RTL (۱۴۰۵/۰۸/۱۵)
+
+پس از گزارش کاربر دو اصلاح روی همان `v1.27.0` انجام شد:
+
+### تست‌ها
+
+```text
+cargo test -p gpui --lib text_system::line_layout::tests
+12 passed; 0 failed
+
+cargo test -p gpui_apple --features font-kit --lib \
+  text_system::tests::test_layout_line_rtl_base_direction_reorders_leading_latin
+1 passed; 0 failed
+
+cargo test -p markdown
+193 passed; 0 failed
+```
+
+- تست `test_rtl_index_for_x_outside_line_maps_to_logical_edges` ابتدا روی
+  منطق قدیمی قرمز بود (`left: Some(0), right: None`) و بعد از اصلاح سبز شد.
+- تست `test_images_in_html_blocks_follow_text_align` روی پچ‌های اولیهٔ
+  v1.27.0 شکست می‌خورد (رگرسیون `pr_4` روی `align="right"`) و با
+  `block_needs_rtl_flip` سبز شد. این تست در upstream v1.27.0 بدون پچ هم سبز
+  است.
+
+### بیلد دوم
+
+```text
+./rtl-harness build zed --yes --relaunch
+Finished `release` profile ... in 10m 43s
+Finished `release` profile ... in 7m 33s
+==> Installed. First launch: right-click > Open (ad-hoc signature).
+output:    /Applications/Zed-RTL.app
+version:   1.27.0
+bundle id: dev.zed.Zed-RTL
+codesign:  ok
+verify:    ok
+launched: /Applications/Zed-RTL.app
+```
+
+بکاپ نسخهٔ قبلی: `/Applications/Zed-RTL.app.backup-20261106-203416`.
+پچ‌ها الان هشت عدد هستند (`01` تا `08`) و هر هشت روی checkout تازهٔ
+`v1.27.0` با `git apply --check` تأیید و بازسازی شدند (`DIFF_IDENTICAL`).
+
 ## هشدارها و محدودیت‌ها
 
 - پروفایل `~/.config/zed` بین `Zed.app` و `Zed-RTL.app` مشترک است؛
   هم‌زمان اجرا نکنید.
 - امضای ad-hoc است؛ اولین اجرا ممکن است به راست‌کلیک → Open نیاز داشته باشد.
-- تأیید بصری رفتار RTL در چت/کد توسط کاربر انجام نشده است؛ این سند فقط
-  شواهد build/verify/run را ثبت می‌کند.
+- تأیید بصری رفتار RTL در چت/کد باید بعد از نصب توسط کاربر انجام شود؛ این
+  سند فقط شواهد build/verify/run و تست‌های خودکار را ثبت می‌کند.
+- برای بازگشت به نسخهٔ قبل از این دو اصلاح، کامیت `b850537` در مخزن هارنس
+  نقطهٔ بازگشت است (خروجی نصب‌شده هم در بکاپ تاریخ‌دار نگه داشته شده).
 - بیلد اول به `Metal Toolchain` نیاز داشت؛ اسکریپت حالا قبل از شروع، نبود آن
   را با پیام روشن گزارش می‌کند.
 

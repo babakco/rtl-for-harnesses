@@ -1,0 +1,229 @@
+diff --git a/crates/gpui/src/elements/text.rs b/crates/gpui/src/elements/text.rs
+index ed64384..e47350a 100644
+--- a/crates/gpui/src/elements/text.rs
++++ b/crates/gpui/src/elements/text.rs
+@@ -271,7 +271,7 @@ impl Element for &'static str {
+         cx: &mut App,
+     ) -> (LayoutId, Self::RequestLayoutState) {
+         let state = TextLayout::default();
+-        let layout_id = state.layout(SharedString::from(*self), None, window, cx);
++        let layout_id = state.layout(SharedString::from(*self), None, false, window, cx);
+         (layout_id, state)
+     }
+ 
+@@ -345,7 +345,7 @@ impl Element for SharedString {
+         cx: &mut App,
+     ) -> (LayoutId, Self::RequestLayoutState) {
+         let state = TextLayout::default();
+-        let layout_id = state.layout(self.clone(), None, window, cx);
++        let layout_id = state.layout(self.clone(), None, false, window, cx);
+         (layout_id, state)
+     }
+ 
+@@ -393,6 +393,8 @@ pub struct StyledText {
+     runs: Option<Vec<TextRun>>,
+     delayed_highlights: Option<Vec<(Range<usize>, HighlightStyle)>>,
+     delayed_font_family_overrides: Option<Vec<(Range<usize>, SharedString)>>,
++    /// ZED-RTL: shape this text with a right-to-left paragraph base direction.
++    rtl_base: bool,
+     layout: TextLayout,
+ }
+ 
+@@ -404,10 +406,21 @@ impl StyledText {
+             runs: None,
+             delayed_highlights: None,
+             delayed_font_family_overrides: None,
++            rtl_base: false,
+             layout: TextLayout::default(),
+         }
+     }
+ 
++    /// ZED-RTL: force a right-to-left paragraph base direction when shaping.
++    ///
++    /// This makes mixed English/Persian paragraphs read in RTL order (the
++    /// first logical word sits at the right edge). Callers must only enable
++    /// it for paragraphs that contain RTL text; code blocks stay LTR.
++    pub fn with_rtl_base(mut self, rtl_base: bool) -> Self {
++        self.rtl_base = rtl_base;
++        self
++    }
++
+     /// Get the layout for this element. This can be used to map indices to pixels and vice versa.
+     pub fn layout(&self) -> &TextLayout {
+         &self.layout
+@@ -571,7 +584,9 @@ impl Element for StyledText {
+             Self::apply_font_family_overrides(runs, overrides);
+         }
+ 
+-        let layout_id = self.layout.layout(self.text.clone(), runs, window, cx);
++        let layout_id = self
++            .layout
++            .layout(self.text.clone(), runs, self.rtl_base, window, cx);
+         (layout_id, ())
+     }
+ 
+@@ -635,6 +650,7 @@ impl TextLayout {
+         &self,
+         text: SharedString,
+         runs: Option<Vec<TextRun>>,
++        rtl_base: bool,
+         window: &mut Window,
+         _: &mut App,
+     ) -> LayoutId {
+@@ -715,7 +731,14 @@ impl TextLayout {
+                         )
+                     } else if let Some(unclipped) = window
+                         .text_system()
+-                        .shape_text(text.clone(), font_size, &runs, None, None)
++                        .shape_text_with_direction(
++                            text.clone(),
++                            font_size,
++                            &runs,
++                            None,
++                            None,
++                            rtl_base,
++                        )
+                         .log_err()
+                         && unclipped
+                             .iter()
+@@ -744,12 +767,13 @@ impl TextLayout {
+ 
+                 let Some(lines) = window
+                     .text_system()
+-                    .shape_text(
++                    .shape_text_with_direction(
+                         text,
+                         font_size,
+                         &runs,
+                         wrap_width,            // Wrap if we know the width.
+                         text_style.line_clamp, // Limit the number of lines if line_clamp is set.
++                        rtl_base,
+                     )
+                     .log_err()
+                 else {
+diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
+index a99c4ba..d4e3e0c 100644
+--- a/crates/gpui/src/platform.rs
++++ b/crates/gpui/src/platform.rs
+@@ -1572,6 +1572,20 @@ pub trait PlatformTextSystem: Send + Sync {
+     ) -> Result<(Size<DevicePixels>, Vec<u8>)>;
+     /// Layout a line of text with the given font runs.
+     fn layout_line(&self, text: &str, font_size: Pixels, runs: &[FontRun]) -> LineLayout;
++    /// Layout a line of text with an explicit paragraph base direction.
++    ///
++    /// `rtl_base` requests a right-to-left base direction (Persian/Arabic
++    /// paragraphs). Platforms that cannot express it may ignore the flag; the
++    /// default keeps the legacy behavior exactly.
++    fn layout_line_with_direction(
++        &self,
++        text: &str,
++        font_size: Pixels,
++        runs: &[FontRun],
++        _rtl_base: bool,
++    ) -> LineLayout {
++        self.layout_line(text, font_size, runs)
++    }
+     /// Returns the recommended text rendering mode for the given font and size.
+     fn recommended_rendering_mode(&self, _font_id: FontId, _font_size: Pixels)
+     -> TextRenderingMode;
+diff --git a/crates/gpui/src/text_system.rs b/crates/gpui/src/text_system.rs
+index 1eea420..5bcb2cd 100644
+--- a/crates/gpui/src/text_system.rs
++++ b/crates/gpui/src/text_system.rs
+@@ -675,6 +675,23 @@ impl WindowTextSystem {
+         font_size: Pixels,
+         runs: &[TextRun],
+         force_width: Option<Pixels>,
++    ) -> ShapedLine {
++        self.shape_line_with_direction(text, font_size, runs, force_width, false)
++    }
++
++    /// Like [`Self::shape_line`], but with an explicit paragraph base direction.
++    ///
++    /// `rtl_base` shapes RTL-first paragraphs (Persian/Arabic) with a
++    /// right-to-left base direction, which is what makes mixed
++    /// English/Persian paragraphs read in RTL order. LTR callers keep using
++    /// [`Self::shape_line`].
++    pub fn shape_line_with_direction(
++        &self,
++        text: SharedString,
++        font_size: Pixels,
++        runs: &[TextRun],
++        force_width: Option<Pixels>,
++        rtl_base: bool,
+     ) -> ShapedLine {
+         debug_assert!(
+             text.find('\n').is_none(),
+@@ -701,7 +718,8 @@ impl WindowTextSystem {
+             });
+         }
+ 
+-        let layout = self.layout_line(&text, font_size, runs, force_width);
++        let layout =
++            self.layout_line_with_direction(&text, font_size, runs, force_width, rtl_base);
+ 
+         ShapedLine {
+             layout,
+@@ -720,6 +738,19 @@ impl WindowTextSystem {
+         runs: &[TextRun],
+         wrap_width: Option<Pixels>,
+         line_clamp: Option<usize>,
++    ) -> Result<SmallVec<[WrappedLine; 1]>> {
++        self.shape_text_with_direction(text, font_size, runs, wrap_width, line_clamp, false)
++    }
++
++    /// Like [`Self::shape_text`], but with an explicit paragraph base direction.
++    pub fn shape_text_with_direction(
++        &self,
++        text: SharedString,
++        font_size: Pixels,
++        runs: &[TextRun],
++        wrap_width: Option<Pixels>,
++        line_clamp: Option<usize>,
++        rtl_base: bool,
+     ) -> Result<SmallVec<[WrappedLine; 1]>> {
+         let mut runs = runs.iter().filter(|run| run.len > 0).cloned().peekable();
+         let mut font_runs = self.font_runs_buffer.take();
+@@ -787,6 +818,7 @@ impl WindowTextSystem {
+                 &font_runs,
+                 wrap_width,
+                 max_wrap_lines.map(|max| max.saturating_sub(wrapped_lines)),
++                rtl_base,
+             );
+             wrapped_lines += layout.wrap_boundaries.len();
+ 
+@@ -855,6 +887,18 @@ impl WindowTextSystem {
+         font_size: Pixels,
+         runs: &[TextRun],
+         force_width: Option<Pixels>,
++    ) -> Arc<LineLayout> {
++        self.layout_line_with_direction(text, font_size, runs, force_width, false)
++    }
++
++    /// Like [`Self::layout_line`], but with an explicit paragraph base direction.
++    pub fn layout_line_with_direction(
++        &self,
++        text: &str,
++        font_size: Pixels,
++        runs: &[TextRun],
++        force_width: Option<Pixels>,
++        rtl_base: bool,
+     ) -> Arc<LineLayout> {
+         let mut last_run = None::<&TextRun>;
+         let mut font_runs = self.font_runs_buffer.take();
+@@ -893,6 +937,7 @@ impl WindowTextSystem {
+             font_size,
+             &font_runs,
+             force_width,
++            rtl_base,
+         );
+ 
+         self.font_runs_buffer.set(font_runs);
+@@ -913,6 +958,7 @@ impl WindowTextSystem {
+                     font_id,
+                 }],
+                 None,
++                false,
+             )
+             .width
+     }

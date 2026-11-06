@@ -1,5 +1,5 @@
 diff --git a/crates/markdown/src/markdown.rs b/crates/markdown/src/markdown.rs
-index 44e732c..8151dc1 100644
+index 44e732c..f5d4103 100644
 --- a/crates/markdown/src/markdown.rs
 +++ b/crates/markdown/src/markdown.rs
 @@ -2,6 +2,7 @@ pub mod html;
@@ -10,7 +10,7 @@ index 44e732c..8151dc1 100644
  mod selection;
  
  use base64::Engine as _;
-@@ -2076,6 +2077,14 @@ impl MarkdownElement {
+@@ -2076,6 +2077,16 @@ impl MarkdownElement {
      }
  
      fn pop_markdown_paragraph(&self, builder: &mut MarkdownElementBuilder) {
@@ -19,24 +19,26 @@ index 44e732c..8151dc1 100644
 +        // `flush_text` already fixed the line metadata for selection/hit-test.
 +        // `pr_4` mirrors the root `pl_4`: without right padding the first
 +        // ~1.5 glyphs would touch (or slide under) the right edge glyphs.
-+        if builder.effective_block_align() == TextAlign::Right {
++        // Only flip Left→Right; explicit right/center alignment (HTML
++        // `align`, table cells, images) keeps its upstream layout.
++        if builder.block_needs_rtl_flip() {
 +            builder.modify_current_div(|el| el.text_right().pr_4());
 +        }
          builder.pop_div();
          builder.pop_text_style();
      }
-@@ -2121,6 +2130,10 @@ impl MarkdownElement {
+@@ -2121,6 +2132,10 @@ impl MarkdownElement {
      }
  
      fn pop_markdown_heading(&self, builder: &mut MarkdownElementBuilder) {
 +        // ZED-RTL: same block-level fix as paragraphs (see above).
-+        if builder.effective_block_align() == TextAlign::Right {
++        if builder.block_needs_rtl_flip() {
 +            builder.modify_current_div(|el| el.text_right().pr_4());
 +        }
          builder.pop_div();
          builder.pop_text_style();
      }
-@@ -3831,6 +3844,9 @@ struct MarkdownElementBuilder {
+@@ -3831,6 +3846,9 @@ struct MarkdownElementBuilder {
      table: TableState,
      syntax_theme: Arc<SyntaxTheme>,
      highlights: MarkdownHighlights,
@@ -46,7 +48,7 @@ index 44e732c..8151dc1 100644
  }
  
  struct MarkdownHighlights {
-@@ -3950,6 +3966,27 @@ impl MarkdownElementBuilder {
+@@ -3950,6 +3968,34 @@ impl MarkdownElementBuilder {
              table: TableState::default(),
              syntax_theme,
              highlights,
@@ -62,6 +64,13 @@ index 44e732c..8151dc1 100644
 +            || rtl::contains_rtl(&self.pending_line.text)
 +    }
 +
++    /// ZED-RTL: true only when this block must be flipped from Left to Right
++    /// because it holds RTL text. Explicit center/right alignment is left
++    /// alone (e.g. `<p align="right">` images must stay flush with the edge).
++    fn block_needs_rtl_flip(&self) -> bool {
++        self.text_style().text_align == TextAlign::Left && self.current_block_rtl()
++    }
++
 +    /// ZED-RTL: effective alignment for the current block — explicit
 +    /// center/right (e.g. table cells) always wins; a Left block containing
 +    /// RTL text flips to Right.
@@ -74,7 +83,7 @@ index 44e732c..8151dc1 100644
          }
      }
  
-@@ -4017,6 +4054,8 @@ impl MarkdownElementBuilder {
+@@ -4017,6 +4063,8 @@ impl MarkdownElementBuilder {
          }
  
          self.div_stack.push(DivStackEntry::new(div));
@@ -83,7 +92,7 @@ index 44e732c..8151dc1 100644
      }
  
      fn push_root_block(&mut self, range: &Range<usize>, markdown_end: usize) {
-@@ -4129,6 +4168,13 @@ impl MarkdownElementBuilder {
+@@ -4129,6 +4177,13 @@ impl MarkdownElementBuilder {
      fn pop_div(&mut self) {
          self.flush_text();
          let div = self.div_stack.pop().unwrap().div.into_any_element();
@@ -97,7 +106,7 @@ index 44e732c..8151dc1 100644
          self.append_child(div);
      }
  
-@@ -4210,6 +4256,14 @@ impl MarkdownElementBuilder {
+@@ -4210,6 +4265,14 @@ impl MarkdownElementBuilder {
          self.pending_line.text.push_str(text);
          self.current_source_index = source_range.end;
  
@@ -112,7 +121,7 @@ index 44e732c..8151dc1 100644
          // Compute the base text style once
          let text_style = self.text_style();
  
-@@ -4305,7 +4359,8 @@ impl MarkdownElementBuilder {
+@@ -4305,7 +4368,8 @@ impl MarkdownElementBuilder {
          };
  
          let mut checkbox_container = h_flex().w_full();
@@ -122,7 +131,7 @@ index 44e732c..8151dc1 100644
              TextAlign::Left => checkbox_container.justify_start(),
              TextAlign::Center => checkbox_container.justify_center(),
              TextAlign::Right => checkbox_container.justify_end(),
-@@ -4346,12 +4401,21 @@ impl MarkdownElementBuilder {
+@@ -4346,12 +4410,27 @@ impl MarkdownElementBuilder {
      }
  
      fn flush_text(&mut self) {
@@ -141,16 +150,34 @@ index 44e732c..8151dc1 100644
 +        if !in_code_block && text_align == TextAlign::Left && rtl::contains_rtl(&line.text) {
 +            text_align = TextAlign::Right;
 +        }
++        // ZED-RTL: a non-code paragraph that contains Persian/Arabic is laid
++        // out with an RTL base direction, not merely right-aligned. This is
++        // what makes paragraphs that begin with English words or punctuation
++        // read in RTL order (first logical word at the right edge).
++        let rtl_base =
++            !in_code_block && text_align == TextAlign::Right && rtl::contains_rtl(&line.text);
 +
          let highlights = line
              .source_mappings
              .first()
-@@ -4628,22 +4692,69 @@ impl RenderedLine {
+@@ -4360,7 +4439,9 @@ impl MarkdownElementBuilder {
+                     .highlights_for_line(first_mapping.source_index..self.current_source_index)
+             })
+             .unwrap_or_default();
+-        let text = StyledText::new(line.text).with_runs(line.runs);
++        let text = StyledText::new(line.text)
++            .with_runs(line.runs)
++            .with_rtl_base(rtl_base);
+         let rendered_line = Rc::new(RenderedLine {
+             layout: text.layout().clone(),
+             visible_bounds: Cell::new(None),
+@@ -4628,22 +4709,69 @@ impl RenderedLine {
              let unwrapped_layout = &wrapped_line.unwrapped_layout;
              let wrapped_line_start = wrapped_line_segment.start;
              let wrapped_line_end = wrapped_line_segment.end;
 -            let mut row_top = wrapped_line_segment.row_top;
--
++            let base_row_top = wrapped_line_segment.row_top;
+ 
 -            let row_ends = wrapped_line
 -                .wrap_boundaries()
 -                .iter()
@@ -160,8 +187,7 @@ index 44e732c..8151dc1 100644
 -                    (wrapped_line_start + glyph.index, glyph.position.x)
 -                })
 -                .chain([(wrapped_line_end, unwrapped_layout.width)]);
-+            let base_row_top = wrapped_line_segment.row_top;
- 
+-
 -            let mut row_start = wrapped_line_start;
 -            let mut row_start_x = Pixels::ZERO;
 -
@@ -230,7 +256,7 @@ index 44e732c..8151dc1 100644
                  let selection_start = rendered_start.max(row_start);
                  let selection_end = rendered_end.min(row_end);
  
-@@ -4665,8 +4776,6 @@ impl RenderedLine {
+@@ -4665,8 +4793,6 @@ impl RenderedLine {
                      ));
                  }
  
@@ -239,7 +265,7 @@ index 44e732c..8151dc1 100644
                  row_top += line_height;
              }
          }
-@@ -4763,8 +4872,15 @@ impl RenderedLine {
+@@ -4763,8 +4889,15 @@ impl RenderedLine {
              let bounds = self.layout.bounds();
              let line_height = self.layout.line_height();
              let relative_y = (position.y - bounds.top()).max(px(0.));

@@ -1,16 +1,15 @@
 diff --git a/crates/editor/src/element.rs b/crates/editor/src/element.rs
-index 262ec45..f17928b 100644
+index 262ec45..74f56ec 100644
 --- a/crates/editor/src/element.rs
 +++ b/crates/editor/src/element.rs
-@@ -363,6 +363,24 @@ pub enum SplitSide {
+@@ -363,6 +363,23 @@ pub enum SplitSide {
      Right,
  }
  
-+/// ZED-RTL: true when `text` holds at least one strongly RTL character
-+/// (Persian/Arabic/Hebrew ranges or an explicit RTL mark).
++/// ZED-RTL: true when `text` holds at least one strongly RTL character.
 +/// Duplicated from `markdown::rtl` on purpose: `editor` is a low-level crate
 +/// and must not depend on `markdown`.
-+fn line_text_is_rtl(text: &str) -> bool {
++fn text_contains_rtl(text: &str) -> bool {
 +    text.chars().any(|c| {
 +        matches!(c,
 +            '\u{0590}'..='\u{08FF}'
@@ -27,7 +26,7 @@ index 262ec45..f17928b 100644
  impl EditorElement {
      pub(crate) const SCROLLBAR_WIDTH: Pixels = ui::EDITOR_SCROLLBAR_WIDTH;
  
-@@ -1211,9 +1229,30 @@ impl EditorElement {
+@@ -1211,14 +1228,41 @@ impl EditorElement {
                          [cursor_position.row().minus(visible_display_row_range.start) as usize];
                      let cursor_column = cursor_position.column() as usize;
  
@@ -42,26 +41,70 @@ index 262ec45..f17928b 100644
 +                    // agent input box, which flips when it holds Persian), a
 +                    // caret at the logical end of an RTL line belongs to the
 +                    // visual line end (left edge); at logical start, to the
-+                    // right edge. Mid-line carets already resolve through the
-+                    // per-glyph indices. The conditions are self-correcting:
-+                    // if the shaper ever becomes fully RTL-aware, the raw x
-+                    // is already visual and neither branch triggers.
++                    // right edge. Only mirror rows whose glyphs actually run
++                    // in visual-RTL order: a row starting with an English
++                    // word keeps its visual start on the left even though the
++                    // paragraph is right-aligned. Mid-line carets already
++                    // resolve through the per-glyph indices.
++                    let mut mirrored_rtl_boundary = false;
++                    let cursor_row_is_visual_rtl =
++                        cursor_row_layout.fragments.iter().any(|fragment| {
++                            matches!(fragment, LineFragment::Text(shaped) if shaped.is_visual_rtl())
++                        });
 +                    if self.style.text.text_align == TextAlign::Right
-+                        && cursor_row_layout.fragments.iter().any(|fragment| {
-+                            matches!(fragment, LineFragment::Text(shaped) if line_text_is_rtl(&shaped.text))
-+                        })
++                        && cursor_row_is_visual_rtl
 +                    {
 +                        if cursor_raw_x >= cursor_row_layout.width {
 +                            cursor_character_x = cursor_alignment_offset;
++                            mirrored_rtl_boundary = true;
 +                        } else if cursor_column == 0 {
 +                            cursor_character_x =
 +                                cursor_alignment_offset + cursor_row_layout.width;
++                            mirrored_rtl_boundary = true;
 +                        }
 +                    }
                      let cursor_next_x = cursor_row_layout.x_for_index(cursor_column + 1)
                          + cursor_row_layout
                              .alignment_offset(self.style.text.text_align, text_hitbox.size.width);
-@@ -8688,7 +8727,17 @@ impl Element for EditorElement {
+                     let mut cell_width = cursor_next_x - cursor_character_x;
+-                    if cell_width == Pixels::ZERO {
++                    if mirrored_rtl_boundary || cell_width <= Pixels::ZERO {
+                         cell_width = em_advance;
+                     }
+ 
+@@ -7507,11 +7551,14 @@ impl LineWithInvisibles {
+                     } else {
+                         &Self::split_runs_by_bg_segments(&styles, segments, min_contrast, len)
+                     };
+-                    let shaped_line = window.text_system().shape_line(
++                    let rtl_base =
++                        editor_style.text.text_align == TextAlign::Right && text_contains_rtl(&line);
++                    let shaped_line = window.text_system().shape_line_with_direction(
+                         line.as_str().into(),
+                         font_size,
+                         text_runs,
+                         None,
++                        rtl_base,
+                     );
+                     width += shaped_line.width;
+                     len += shaped_line.len;
+@@ -7604,11 +7651,14 @@ impl LineWithInvisibles {
+                         } else {
+                             &Self::split_runs_by_bg_segments(&styles, segments, min_contrast, len)
+                         };
+-                        let shaped_line = window.text_system().shape_line(
++                        let rtl_base = editor_style.text.text_align == TextAlign::Right
++                            && text_contains_rtl(&line);
++                        let shaped_line = window.text_system().shape_line_with_direction(
+                             line.clone().into(),
+                             font_size,
+                             text_runs,
+                             None,
++                            rtl_base,
+                         );
+                         width += shaped_line.width;
+                         len += shaped_line.len;
+@@ -8688,7 +8738,17 @@ impl Element for EditorElement {
  
                      // Offset the content_bounds from the text_bounds by the gutter margin (which
                      // is roughly half a character wide) to make hit testing work more like how we want.
