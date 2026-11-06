@@ -77,9 +77,9 @@ git -C /tmp/zed-rtl-upgrade diff > harnesses/zed/patches/"$TAG"/05-gpui-rtl-rows
 |---|---|---|---|
 | `01-markdown-rtl` | `crates/markdown/src/{markdown.rs,rtl.rs}` | تشخیص RTL، تراز بلاک، `StyledText::with_rtl_base`، paint هر خط با `text_align` خودش، بولت راست | `MarkdownElementBuilder` (فیلدها/`new`)، `pop_markdown_paragraph/heading`، `pop_markdown_list_item`، `RenderedLine::paint`/`paint_code_chips`، `flush_text` |
 | `02-message-editor-rtl` | `crates/agent_ui/src/message_editor.rs` | کادر تایپ: تراز Right + فونت Vazirmatn | بلوک `impl Render for MessageEditor` و `EditorStyle` |
-| `03-editor-cursor-rtl` | `crates/editor/src/element.rs` | تراز هر سطر نوشتاری، `LineWithInvisibles.text_align`، inset راست ۱em، کرسر/hit-test/selection/inlay | `LineWithInvisibles` و `from_chunks`، `draw`/`draw_background`، `alignment_offset`، `layout_visible_cursors`، `point_for_position` |
+| `03-editor-cursor-rtl` | `crates/editor/src/element.rs` | تراز هر سطر نوشتاری، `LineWithInvisibles.text_align`، inset راست ۱em + عرض اسکرول‌بار، کرسر/hit-test/selection/inlay | `LineWithInvisibles` و `from_chunks`، `draw`/`draw_background`، `alignment_offset`، `layout_visible_cursors`، `point_for_position` |
 | `04-agent-thread-padding` | `crates/agent_ui/.../thread_view.rs` | فاصلهٔ راست حباب پیام | ساختار `v_flex` پیام کاربر |
-| `05-gpui-rtl-rows` | `crates/gpui/src/text_system/{line,line_layout,line_wrapper}.rs` | چیدمان سطرهای RTL، `x_for_index`/`index_for_x`، wrap واژه‌ای، کش layout | `paint_line`، `WrappedLineLayout`، `CacheKey`، `is_word_char` |
+| `05-gpui-rtl-rows` | `crates/gpui/src/text_system/{line,line_layout,line_wrapper}.rs` | چیدمان سطرهای RTL، `x_for_index`/`index_for_x`، `x_for_boundary` هندسی بر اساس جهت هر run، wrap واژه‌ای، کش layout | `paint_line`، `WrappedLineLayout`، `CacheKey`، `is_word_char` |
 | `06-editor-arrows-rtl` | `crates/editor/src/navigation.rs` | فلش چپ/راست بصری در سطر RTL | `move_left/right`، `select_left/right` |
 | `07-gpui-apple-rtl-space` | `crates/gpui_apple/src/text_system.rs` | اصلاح x منفی گلیف‌های RTL در CoreText | این فایل قبلاً `crates/gpui_macos/src/text_system.rs` بود |
 | `08-gpui-rtl-direction` | `crates/gpui/src/{platform.rs,text_system.rs,elements/text.rs}` | جهت پایهٔ RTL (`kCTWritingDirectionAttributeName`)، `shape_line_with_direction`، `StyledText::rtl_base` | `PlatformTextSystem` trait، `TextSystem`/کش، `TextLayout` |
@@ -103,8 +103,9 @@ cargo test -p editor --lib element::tests::test_rtl
 ```
 
 - `markdown` باید ۱۹۳ تست (یا تعداد جدید) را پاس کند.
-- `line_layout` باید تست‌های RTL row/caret/index و
-  `test_x_for_boundary_rtl_selection_edges` را پاس کند.
+- `line_layout` باید تست‌های RTL row/caret/index،
+  `test_x_for_boundary_rtl_selection_edges` و
+  `test_x_for_boundary_mixed_bidi_runs` را پاس کند (۱۴ تست).
 - `gpui_apple` تست جهت پایهٔ RTL را (در صورت وجود) پاس کند.
 - `editor` تست‌های `test_rtl_row_alignment_for_prose_only` و
   `test_right_alignment_inset_for_rtl_rows` را پاس کند.
@@ -144,10 +145,15 @@ bash harnesses/zed/scripts/build-zed-rtl.sh v1.28.0
 ۴. **کادر تایپ:** فارسی راست‌چین؛ کلیک در فضای خالی سمت چپ → کرسر انتهای
    پاراگراف (نه ابتدا)؛ کرسر دیده شود؛ Backspace دقیقاً کاراکتر کنار کرسر
    را پاک کند.
-۵. **فایل `.md`:** متن منابع RTL، با فاصلهٔ ۱em از لبهٔ راست (حرف اول بریده
-   نشود). فایل `.rs`/`.py` LTR بماند.
+۵. **فایل `.md`:** متن منابع RTL، با فاصلهٔ ۱em + عرض اسکرول‌بار از لبهٔ
+   راست (حرف اول نه بریده شود و نه زیر اسکرول‌بار بنشیند). فایل `.rs`/`.py`
+   LTR بماند.
 ۶. **انتخاب/کپی:** هایلایت روی حرف/کلمه/جملهٔ انتخاب‌شده بیفتد (نه بخش
    انتخاب‌نشده)؛ در کادر تایپ، پاسخ مدل و فایل `.md`؛ کپی هم متن درست بدهد.
+   انتخاب کامل یک سطر مخلوط هم باید تمام عرض سطر را هایلایت کند.
+۷. **متن مخلوط:** جمله‌ای مثل «متن فارسی با AutoClaw در انتها» → کرسر در
+   انتهای جمله باید روی لبهٔ راستِ `AutoClaw` بنشیند و Backspace همان
+   کاراکتر کنار کرسر را پاک کند (نه کاراکتر عقب‌تر).
 
 اگر موردی خراب بود، قبل از هر تغییر دیگری، اسکرین‌شات/متن دقیق را ثبت کنید.
 
@@ -178,15 +184,28 @@ bash harnesses/zed/scripts/build-zed-rtl.sh v1.28.0
 - `StyledText` هنگام paint تراز را از `window.text_style()` می‌گیرد؛ برای
   لیست‌های tight/جدول باید `RenderedLineElement::paint` تراز خود خط را push
   کند.
-- تراز Right بدون inset، حرف اول را زیر لبهٔ clip می‌برد؛ `1em` inset لازم است.
+- تراز Right بدون inset، حرف اول را زیر لبهٔ clip می‌برد؛ `1em` تنها کافی
+  نیست، چون عرض اسکرول‌بار ادیتور ۱۵px است و حرف اول دقیقاً زیر آن می‌نشیند.
+  inset درست: `font_size + EditorElement::SCROLLBAR_WIDTH`.
 - برای تولید پچ، فایل‌های جدید را `git add -N` کنید.
 - انتخاب متن RTL: `x_for_index(end)` برای انتهای خط، `width` را برمی‌گرداند
   که در RTL لبهٔ راست است؛ نتیجه هایلایت بخش انتخاب‌نشده می‌شود. از
-  `x_for_boundary` (مرز بصری قبل از ایندکس منطقی) و سپس min/max استفاده
-  کنید. این برای ادیتور و `RenderedText` markdown لازم است.
+  `x_for_boundary` و سپس min/max استفاده کنید. برای انتخاب کامل سطر،
+  مستقیم `0..width` هایلایت کنید (دو مرز منطقی در سطر مخلوط ممکن است هر دو
+  نزدیک یک لبه باشند).
+- در `x_for_boundary` هرگز جهت **کل سطر** را مبنا نگیرید. جهت را به‌ازای هر
+  run از ترتیب بصری گلیف‌ها استنتاج کنید: گلیف منطقی بعدی سمت راست → LTR
+  (مرز = لبهٔ چپ)، سمت چپ → RTL (مرز = لبهٔ راست). مثال نقض: جملهٔ فارسی
+  که با `AutoClaw` تمام می‌شود؛ مرز انتهای جمله لبهٔ راست پسوند انگلیسی
+  است، نه لبهٔ چپ سطر.
 - کرسر RTL هم باید `x_for_boundary(column)` بگیرد، نه `x_for_index(column)`؛
   در غیر این صورت مکان‌نما یک کاراکتر جلوتر از نقطهٔ واقعیِ درج دیده می‌شود
   و Backspace کاراکتر همسایه را حذف می‌کند.
+- برای عیب‌یابی چیدمان، موقتاً `bounds.size.width`، `gutter.width`،
+  `editor_width`، `wrap_width` و `line.width/x_for_boundary(0)/x_for_boundary(len)`
+  را لاگ کنید. مقدار مورد انتظار:
+  `wrap = text_width - gutter.margin - (2em + scrollbar + minimap)`. اگر
+  `wrap` درست بود، سطرهای کوتاه‌تر از عرض، شکست طبیعی در مرز واژه‌ها هستند.
 
 ---
 
