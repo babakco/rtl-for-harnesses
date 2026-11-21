@@ -81,8 +81,8 @@ Direction rule (per text block):
 > now `FBF-RTL-PATCH-V5`, and `patch.sh` recognises any `FBF-RTL-PATCH-V*`
 > prefix so an older generation is stripped instead of stacked.
 
-- Applied version: **Freebuff Desktop 0.0.200** (`@codebuff/freebuff-desktop`, Electron + Bun orchestrator)
-- Also verified on: 0.0.196 (first hosted-workspace release)
+- Applied version: **Freebuff Desktop 0.0.204** (`@codebuff/freebuff-desktop`, Electron + Bun orchestrator)
+- Also verified on: 0.0.196 (first hosted-workspace release), 0.0.200
 - Patch date: Nov 2026 (clone workflow: original + `Freebuff-RTL.app`)
 - Patch generations: V2 for 0.0.86–0.0.128 (Inter fonts,
   textarea composer); V3 for 0.0.146–0.0.156 (Google Sans + DM Mono +
@@ -305,13 +305,13 @@ appending is safe with a minified file):
 
 ### Testing the direction rules
 
-`patch/rtl.test.js` mounts the real `rtl.js` in a DOM (jsdom) and asserts the
+`patch/rtl.test.cjs` mounts the real `rtl.js` in a DOM (jsdom) and asserts the
 resulting `dir` per surface — chat prose, questions, to-do list, code blocks,
 the terminal, diffs, both CodeMirror cases, composer inputs, and the generic
 layer:
 
 ```bash
-node patch/rtl.test.js     # expect: 26/26 passed; exit 0
+node patch/rtl.test.cjs    # expect: 26/26 passed; exit 0
 ```
 
 Expectation values use `''` to mean **the `dir` attribute must be absent**, so
@@ -404,7 +404,7 @@ rm -rf /Applications/Freebuff-RTL.app
 | `patch/hosted.patch.css` | The CSS injected into the **hosted** window; the font is substituted with a `data:` URL at build time |
 | `patch/rtl.js` | Per-block `dir` script (any Persian/Arabic → rtl) for chat + editor; code files forced LTR. Loaded by both windows |
 | `patch/patch-hosted.mjs` | Rewrites `app.asar` and installs the hook in `electron/hosted-workspace.cjs` (in-process, no npx/network) |
-| `patch/rtl.test.js` | jsdom regression tests for the direction rules (`node patch/rtl.test.js`) |
+| `patch/rtl.test.cjs` | jsdom regression tests for the direction rules (`node patch/rtl.test.cjs`) |
 | `patch/assets/vazirmatn-wght.woff2` | The Vazirmatn variable font (111 KB) |
 | `README.md` | This knowledge file |
 
@@ -439,7 +439,10 @@ container. Facts that cost time to discover:
   therefore forces `font-family: Vazirmatn, … !important` on `[data-fbf-rtl="1"]`
   and `[dir="rtl"]` blocks. Verified with `document.fonts.check` and canvas width
   comparison (Vazirmatn ≠ system sans ≠ mono).
-- Hosted UI text surfaces seen in 0.0.196 and still present in 0.0.200: `.thread-body`, `.composer-input`
+- Hosted UI text surfaces seen in 0.0.196 and still present in 0.0.200/0.0.204:
+  `.thread-body`, `.composer-input`, `.sidebar-thread-title`, `.user-message-text`.
+  0.0.204 renamed the UI font stack to `"Google Sans Flex", "Desktop Google Sans"`;
+  the forced Vazirmatn stack still wins on RTL blocks.
   (`contentEditable`, `[data-composer-input]`, `role="textbox"`),
   `.sidebar-thread-title`, `.tab-title`, `.sidebar-project-name`. The generic
   text-node layer in `rtl.js` covers the rest.

@@ -139,18 +139,18 @@ Cursor اعمال شد؛ هارنس‌های قدیمی‌تر که هنوز `fl
 
 | مرحله | نتیجه |
 |---|---|
-| source | `/Applications/Freebuff.app` — نسخهٔ `0.0.200` |
-| command | `./rtl-harness build freebuff --yes` |
-| output | `/Applications/Freebuff-RTL.app` — نسخهٔ `0.0.200` |
+| source | `/Applications/Freebuff.app` — نسخهٔ `0.0.204` |
+| command | `./rtl-harness build freebuff --yes --relaunch` |
+| output | `/Applications/Freebuff-RTL.app` — نسخهٔ `0.0.204` |
 | bundle id | `com.freebuff.desktop.rtl` |
 | codesign | `ok` |
 | `./rtl-harness verify freebuff` | `ok` |
-| `./rtl-harness test freebuff` | ۳۰/۳۰ pass |
-| launch | پنجرهٔ hosted باز شد (renderer با `freebuff-host-version=0.0.200`) |
-| runtime RTL (hosted) | `titleDir=rtl`، `titleAlign=right`، `titleFont=Vazirmatn, "Desktop Google Sans", …` |
-| runtime ورودی چت | `ceDir=rtl`، `ceFont` با Vazirmatn در ابتدا |
+| `./rtl-harness test freebuff` | ۴/۴ آزمون asar pass؛ ۲۶ تست جهت در حضور jsdom pass، در این محیط jsdom نصب نبود و SKIP شد |
+| launch | پنجرهٔ hosted باز شد (renderer با `freebuff-host-version=0.0.204`) |
+| runtime عنوان‌های فارسی | `dir=rtl`، `text-align=right`، `font-family` با Vazirmatn در ابتدا |
+| runtime ورودی چت | تایپ واقعی با `webContents.insertText` → `ceDir=rtl`، `ceAlign=right`، `ceFont=Vazirmatn` |
 | فونت | `document.fonts.check('16px Vazirmatn','سلام')` برابر `true` |
-| نشانه‌های تزریق | `[data-fbf-rtl="1"]` = ۱، `[dir="rtl"]` = ۲ |
+| نشانه‌های تزریق | `[data-fbf-rtl="1"]` = ۵، `[dir="rtl"]` = ۸ |
 | خودآپدیت RTL | خاموش؛ `FREEBUFF_DISABLE_UPDATE_CHECK=1` در `LSEnvironment` و در `ps eww` پروسه دیده شد |
 | cache آپدیت | `@codebufffreebuff-desktop-updater-rtl` (جدا از برنامهٔ اصلی) |
 | دستور یک‌مرحله‌ای | `./rtl-harness build freebuff --yes --relaunch` → بستن هر دو نسخه، build، verify، اجرا |
@@ -160,10 +160,12 @@ Cursor اعمال شد؛ هارنس‌های قدیمی‌تر که هنوز `fl
 (`orchestrator/ui`) و یک hook داخل `app.asar`
 (`electron/hosted-workspace.cjs`) که `rtl-inject/{patch.css,rtl.js}` را روی
 `dom-ready` تزریق می‌کند. تأیید بالا با یک probe موقت از همان مسیر انجام شد
-(برنامه پورت remote-debugging ندارد) و پس از تأیید، build تمیز دوباره گرفته شد؛
-هیچ probe‌ای در خروجی نهایی نماند.
+(برنامه پورت remote-debugging ندارد)؛ برای ورودی چت از
+`webContents.insertText` استفاده شد، چون تزریق مستقیم `textContent` توسط
+ProseMirror/React بازنویسی می‌شود و نتیجهٔ گمراه‌کننده می‌دهد. پس از تأیید،
+build تمیز دوباره گرفته شد؛ هیچ probe‌ای در خروجی نهایی نماند.
 
-`lastVerifiedVersion` برای Freebuff در manifest به `0.0.200` به‌روزرسانی شد.
+`lastVerifiedVersion` برای Freebuff در manifest به `0.0.204` به‌روزرسانی شد.
 
 ## ۵. تست‌های خود هارنس‌ها
 

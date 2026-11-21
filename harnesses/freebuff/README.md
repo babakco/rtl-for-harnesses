@@ -8,7 +8,7 @@
 - خروجی RTL: `/Applications/Freebuff-RTL.app`
 - روش: `electron-asar` + تزریق در پنجرهٔ میزبان
 - پروفایل: `مشترک با برنامهٔ اصلی (هم‌زمان اجرا نکنید)`
-- وضعیت در این مخزن: نسخهٔ مستند: 0.0.200؛ آخرین تأیید در این مخزن: 0.0.200
+- وضعیت در این مخزن: نسخهٔ مستند: 0.0.204؛ آخرین تأیید در این مخزن: 0.0.204
 
 ### نکتهٔ مهم معماری (0.0.196+)
 
@@ -98,7 +98,7 @@ grep -a -c "FBF-RTL-INJECT" "/Applications/Freebuff-RTL.app/Contents/Resources/a
 ./rtl-harness test freebuff
 ```
 
-`patch/rtl.test.js` قواعد جهت را روی DOM شبیه‌سازی‌شده تست می‌کند (۲۶ آزمون).
+`patch/rtl.test.cjs` قواعد جهت را روی DOM شبیه‌سازی‌شده تست می‌کند (۲۶ آزمون).
 
 ## اجرا
 
@@ -145,7 +145,7 @@ bundle id و امضا را بررسی می‌کند و برنامه را اجر�
 - `patch/hosted.patch.css` — استایل پنجرهٔ hosted؛ فونت به‌صورت `data:` جایگزین می‌شود
 - `patch/rtl.js` — منطق جهت متن (برای هر دو پنجره)
 - `patch/patch-hosted.mjs` — بازنویسی `app.asar` و نصب hook در `hosted-workspace.cjs`
-- `patch/rtl.test.js` — آزمون‌های رگرسیون قواعد جهت
+- `patch/rtl.test.cjs` — آزمون‌های رگرسیون قواعد جهت
 - `patch/hosted.test.mjs` — آزمون‌های container/idempotency برای `app.asar`
 - `patch/test.mjs` — اجرای هر دو دسته تست (ورودی `tests` در manifest)
 - `patch/assets/vazirmatn-wght.woff2` — فونت وزیرمتن

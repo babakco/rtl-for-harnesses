@@ -9,7 +9,7 @@ import path from 'node:path'
 
 const here = import.meta.dirname
 const runs = [
-  [process.execPath, [path.join(here, 'rtl.test.js')]],
+  [process.execPath, [path.join(here, 'rtl.test.cjs')]],
   [process.execPath, ['--test', path.join(here, 'hosted.test.mjs')]],
 ]
 
