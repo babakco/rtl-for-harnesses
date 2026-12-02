@@ -1,4 +1,4 @@
-/* Qoder-RTL patch v3.1 — Vazirmatn + RTL for Persian text (Qoder 0.4.2)
+/* Qoder-RTL patch v3.4 — Vazirmatn + RTL for Persian text (Qoder 0.6.1)
  * پوشش: خروجی دستیار (MarkdownBody + virtualization) | حباب کاربر |
  *        کامپوزر (.loop-rich-editor) | فایل‌های workspace (تب Preview و Source)
  * کد (pre/code) و ادیتور فایل‌های کد همیشه LTR می‌مانند.
@@ -76,7 +76,7 @@ ol:has(> li.qoder-rtl-fa) {
 }
 /* نقل قول در چت: تم border-l-2 فیزیکی دارد؛ فلیپ به راست */
 .markdown-body blockquote.qoder-rtl-fa {
-  border-right: 2px solid var(--q7cd089, currentColor) !important;
+  border-right: 2px solid color-mix(in srgb, currentColor 45%, transparent) !important;
 }
 
 /* ---- فایل‌های workspace (داخل CodeMirror) ----
@@ -108,7 +108,7 @@ ol:has(> li.qoder-rtl-fa) {
 /* نقل‌قول: لبه سمت راست (تم اصلی border-left فیزیکی دارد) */
 .qoder-rtl-file .cm-line[class*="cm-markdown-quote"] {
   border-left: none !important;
-  border-right: 2px solid var(--q7cd089) !important;
+  border-right: 2px solid color-mix(in srgb, currentColor 45%, transparent) !important;
   padding-left: 0 !important;
   padding-right: 16px !important;
   font-style: italic !important;
@@ -156,7 +156,7 @@ ol:has(> li.qoder-rtl-fa) {
   padding-left: 0 !important;
   padding-right: 1.5rem !important;
   border-left: none !important;
-  border-right: 2px solid var(--q7cd089) !important;
+  border-right: 2px solid color-mix(in srgb, currentColor 45%, transparent) !important;
 }
 .qoder-rtl-file .cm-markdown-embedded .markdown-body td,
 .qoder-rtl-file .cm-markdown-embedded .markdown-body th {

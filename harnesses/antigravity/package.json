@@ -1,0 +1,6 @@
+{
+  "name": "antigravity-rtl-harness",
+  "private": true,
+  "type": "commonjs",
+  "description": "Scope CommonJS for assets/rtl-inject.js so node:test can require() it even when a parent package.json declares type=module."
+}

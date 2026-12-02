@@ -1,0 +1,13 @@
+{
+  "name": "workbuddy-rtl-patch",
+  "version": "1.5.0",
+  "private": true,
+  "description": "Persian (Farsi) RTL + Vazirmatn patch for WorkBuddy AI.app on macOS (CommonJS injector).",
+  "type": "commonjs",
+  "scripts": {
+    "patch": "bash patch-workbuddy-rtl.sh"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

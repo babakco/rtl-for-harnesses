@@ -9,7 +9,7 @@ The current profile uses `Vazirmatn` as the first proportional UI font and a `16
 editor. Shell/code/diff content remains LTR and uses the existing monospace stack.
 
 Supports both v1 (single `main-*.js` bundle, e.g. 1.18.x) and v2 (code-split
-renderer, e.g. 2.0.32 — verified): the patcher auto-detects v2 via
+renderer, e.g. 2.4.3 — verified): the patcher auto-detects v2 via
 `__vite__mapDeps` and injects a chunk-agnostic `V2_RTL_RUNTIME` observer into
 `main-*.js`, bumps the `composer-editor` template (v2 renamed `prompt-input` →
 `composer-editor` / `prompt-input-v2` → `composer`) to 16px + `font-sans` +
@@ -77,7 +77,10 @@ build applies the same RTL patch stack plus an isolation layer (marker
   a clean config and needs its own `/connect`;
 - its app icon is regenerated from the app's own `icon.icns` on every build by
   `rtl2-icon.py`, which overlays a small amber «۲» badge in the bottom-right corner
-  (needs `python3` with Pillow — `pip3 install pillow`).
+  (needs `python3` with Pillow — `pip3 install pillow`). Since the official 2.2.x
+  bundle ships an `Assets.car` icon catalog plus `CFBundleIconName`, the RTL-2
+  plist removes that key so macOS uses the badged `icon.icns`
+  (`CFBundleIconFile`) instead of the catalog icon.
 
 The wrapper:
 
@@ -190,6 +193,119 @@ no `unicode-bidi:plaintext` left in the patched CSS on the markdown root /
 user-message blocks, and the composer's inline `plaintext` is defeated by the
 neutralizer + !important pin.
 
+### 2.2.0 layout refresh (2026-10-28)
+v2.2.0 needed three anchor updates: the user-message CSS block now carries
+`border-radius` before `unicode-bidi` (block-scoped replacement), the Pierre code
+moved into `worker-*.js`, and the composer template chunk was renamed
+(`server-unavailable-panel-*`). Renderer and main-process anchors otherwise held.
+Verified 2026-10-28: official + RTL + RTL-2 all `2.2.0`; RTL-2 daemon
+`serve --service --port 49375` (`runningVersion 2.2.0`, `probed: false`) with its
+own `opencode.db`/state/config preserved under `ai.opencode.desktop.rtl2`; badge
+icon hash differs from the official icon; the user's 19-file profile config and
+the shared 49374 service registration were untouched; `OpenCode-original-v2.2.0.app`
+was created automatically (Developer-ID verified).
+
+Verified 2026-10-29 on v2.2.1 with no further anchor changes (patch release):
+official + RTL + RTL-2 all `2.2.1`; RTL integrity `76f4149e…79d8`, RTL-2
+`544628c1…af68`; RTL-2 daemon `runningVersion 2.2.1` on port 49375
+(`probed: false`), profile config and the shared 49374 service untouched, and
+`OpenCode-original-v2.2.1.app` was created automatically (Developer-ID verified).
+
+### 2.2.5 icon catalog fix + rebuild (2026-11-01)
+v2.2.5 ships `Assets.car` with `CFBundleIconName=Icon`; macOS preferred that
+catalog icon over the badged `icon.icns`, so RTL-2 looked unbadged in Finder and
+the Dock even though the icns was patched. The wrapper now removes
+`CFBundleIconName` from the staged RTL-2 plist (verified by the wrapper), so
+macOS falls back to `CFBundleIconFile=icon.icns`. Verified 2026-11-01 on 2.2.5:
+official + RTL + RTL-2 all `2.2.5`; RTL integrity `1f075051…3ef7`, RTL-2
+`4c1afe2a…c8245`; the badged icns is in place and no icon-catalog key remains
+(Dock/Finder caches refreshed with `lsregister -f` + `killall Dock Finder`).
+
+Verified 2026-11-08 on v2.2.6 with no anchor changes (patch release): official +
+RTL + RTL-2 all `2.2.6`; RTL integrity `a21a8a0d…613a`, RTL-2 `93a77d08…9e34`;
+the badge icon and icon-catalog removal still apply (`CFBundleIconName` absent
+from the RTL-2 plist), RTL-2 daemon `runningVersion 2.2.6` on port 49375
+(`probed: false`), profile config and shared 49374 service untouched, and
+`OpenCode-original-v2.2.6.app` was auto-created (Developer-ID verified).
+
+### 2.2.7 plaintext coverage (2026-11-12)
+v2.2.7 introduced three new app-side `unicode-bidi: plaintext` traps that the v6
+runtime did not cover: folded long user messages
+(`[data-slot=user-message-fold]>div`) and the two line-comment textareas
+(`line-comment-v2-textarea`, `line-comment-textarea`, both carrying inline
+`plaintext`). Runtime marker is now `V2_RTL_RUNTIME v7`: the dock pass also
+covers both comment textareas and the input listener sets their direction from
+`.value`; two new unlayered pins force `unicode-bidi: normal !important` on the
+fold containers and both comment textareas (5 pins total). Dry-run and build
+verified on 2.2.7: official + RTL + RTL-2 all `2.2.7`; RTL integrity
+`98b29eb9…9b8b`, RTL-2 `d18c3064…a71ac9`; RTL-2 keeps its id/name, renamed
+helpers, badge icon and `RTL2_ISOLATION` marker; `OpenCode-original-v2.2.7.app`
+was auto-created (Developer-ID verified), and the official app (asar
+`ce1ae120…`, integrity `0a83ccbf…`) stayed untouched. Note: the legacy
+`OpenCode-original-v2.2.6.app` on this machine was replaced by the 2.2.7
+auto-update and now contains 2.2.7 content under the old name.
+
+Verified 2026-11-13 on v2.3.0 with no anchor changes and no new plaintext
+traps: official + RTL + RTL-2 all `2.3.0`; RTL integrity `6d2a42c2…d7a1`, RTL-2
+`7b5bbc10…a3ca`; the v7 runtime and all five pins fit the 2.3.0 bundle
+unchanged (dry-run and build verified), RTL-2 keeps its id/name, renamed
+helpers, badge icon and `RTL2_ISOLATION` marker; `OpenCode-original-v2.3.0.app`
+was auto-created (Developer-ID verified), and the official app (asar
+`9a8959a1…`, integrity `23f2c918…`) stayed untouched.
+
+Verified 2026-11-18 on v2.3.2 with no anchor changes and no new plaintext
+traps: official + RTL + RTL-2 all `2.3.2`; RTL integrity `a6fc0b65…0e57`,
+RTL-2 `98ff7975…62f8`; the v7 runtime and all five pins applied unchanged,
+RTL-2 identity/icon/isolation intact; `OpenCode-original-v2.3.2.app` was
+auto-created (Developer-ID verified), and the official app (asar `06b157c4…`,
+integrity `c4edeadb…`) stayed untouched.
+
+### 2.4.3 no new traps (2026-12-01)
+v2.4.3 needed no patcher changes: the trap scan found only the already-covered
+surfaces (`FileTree` truncate CSS, composer `dir=auto`/`unicode-bidi`, both
+line-comment textareas, `panel-*` `[unicode-bidi:plaintext]` page-text), and the
+`unicodeBidi` hits in `lib-*`/`stream-tokenizer-*` are SVG attribute tables, not
+text. Both app name/id maps still carry the `local:` shape, so the dual-anchor
+RTL-2 patch applied in one pass. Verified on 2.4.3: official + RTL + RTL-2 all
+`2.4.3`; RTL integrity `7ae5ac08…df2a9`, RTL-2 `eb0c8c2e…076e`; 6 pins,
+v8 runtime, RTL-2 identity/helpers/badge/isolation intact;
+`OpenCode-original-v2.4.3.app` was auto-created (Developer-ID verified), and the
+official app (asar `5defa2d3…`, integrity `8e12923f…`) stayed untouched.
+
+### 2.4.1 page-text + RTL-2 map anchors (2026-11-23)
+v2.4.1 added a browser-prompt page-text element (`p[data-page-text]`) carrying
+both `dir=auto` and the Tailwind `[unicode-bidi:plaintext]` utility; v8 adds it
+to the message pass and pins
+`[data-page-text]{unicode-bidi:normal!important}` (6 pins total). The RTL-2 app
+name/id maps gained `local:` entries; `patchRtl2Isolation` now accepts both the
+old and new literal shapes. Verified on 2.4.1: official + RTL + RTL-2 all
+`2.4.1`; RTL integrity `fcbd1f2e…0cf63`, RTL-2 `a5dd2741…857fe`; RTL-2
+identity/helpers/badge/isolation intact; `OpenCode-original-v2.4.1.app` was
+auto-created (Developer-ID verified), and the official app (asar `2afb0115…`,
+integrity `e527d573…`) stayed untouched.
+
+### 2.2.4 question-dock redesign (2026-10-30)
+v2.2.4 reworked the question dock: selectors are now variant-qualified
+(`[data-component=dock-prompt][data-kind=question]:not([data-variant=experimental]) …`
+plus an `[data-variant=experimental]` family), and the custom answer became a
+`text-input-v2` field (`.question-custom-field [data-slot=text-input-v2-input]`)
+instead of the old `textarea[data-slot=question-custom-input]`. The patcher now:
+
+- applies `text-align:start` to every matching variant block via
+  `ensureStartAlignment` (tolerant across old/new forms; throws only when no
+  variant is found), and inserts a `;` separator when a minified block ends
+  without one;
+- adds `.question-custom-field` to the runtime dock direction selector, reads
+  input values for direction, reacts to `input` events inside the field, and
+  appends the unlayered pin
+  `.question-custom-field [data-slot=text-input-v2-input]{unicode-bidi:normal!important;text-align:start}`.
+
+Verified 2026-10-30 on v2.2.4: official + RTL + RTL-2 all `2.2.4`; RTL integrity
+`e5ab6a72…fc7c`, RTL-2 `87aa19c5…3060`; RTL-2 daemon `runningVersion 2.2.4` on
+port 49375 (`probed: false`), profile config and shared 49374 service untouched,
+`OpenCode-original-v2.2.4.app` auto-created (Developer-ID verified), and the
+custom-field dock pin is present in the installed asar.
+
 ### RTL-2 isolation verified (2026-10-17)
 RTL-2 verified on v2.0.27 and v2.0.32: own daemon `opencode-cli serve --service
 --port 49375` staged and registered under `ai.opencode.desktop.rtl2`
@@ -223,6 +339,7 @@ daily driver.
 (same profile and data); `OpenCode-RTL-2.app` uses `ai.opencode.desktop.rtl2` with fully
 isolated data, config, and service. Confirm the live versions any time with
 `node apply-rtl-patch.mjs --check`.
+
 ---
 
-توسعه‌دهنده: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../AUTHORS.md)
+Developer: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../AUTHORS.md)

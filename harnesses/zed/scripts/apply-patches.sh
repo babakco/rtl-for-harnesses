@@ -5,7 +5,7 @@
 # Usage:
 #   ./scripts/apply-patches.sh [TAG] [--workdir DIR] [--check]
 #
-#   TAG        تگ نسخه Zed، مثلاً v1.27.0 (پیش‌فرض: نسخهٔ نصب‌شده)
+#   TAG        تگ نسخه Zed، مثلاً v1.31.0 (پیش‌فرض: v1.31.0)
 #   --workdir  مسیر checkout سورس (پیش‌فرض: ~/src/zed-rtl)
 #   --check    بعد از اعمال پچ، صحت تایپ‌ها را با cargo check بررسی کن
 #              (فقط کرت‌های markdown و agent_ui؛ بدون بیلد release)
@@ -15,9 +15,7 @@
 
 set -euo pipefail
 
-INSTALLED_VERSION="$(plutil -extract CFBundleShortVersionString raw -o - "/Applications/Zed.app/Contents/Info.plist" 2>/dev/null || true)"
-DEFAULT_TAG="${INSTALLED_VERSION:+v${INSTALLED_VERSION}}"
-TAG="${1:-${DEFAULT_TAG:-v1.27.0}}"
+TAG="${1:-v1.31.0}"
 shift || true
 
 WORKDIR="${HOME}/src/zed-rtl"
@@ -55,12 +53,8 @@ if [[ ! -d "${WORKDIR}/.git" ]]; then
     git clone --branch "${TAG}" --depth 1 https://github.com/zed-industries/zed.git "${WORKDIR}"
 else
     echo "==> Fetching ${TAG} in existing ${WORKDIR}"
-    if git -C "${WORKDIR}" rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
-        git -C "${WORKDIR}" checkout -f "${TAG}"
-    else
-        git -C "${WORKDIR}" fetch --depth 1 origin "+refs/tags/${TAG}:refs/tags/${TAG}"
-        git -C "${WORKDIR}" checkout -f "${TAG}"
-    fi
+    git -C "${WORKDIR}" fetch --depth 1 origin "tag ${TAG}"
+    git -C "${WORKDIR}" checkout -f "${TAG}"
     git -C "${WORKDIR}" clean -fd
 fi
 

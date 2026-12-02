@@ -1,0 +1,147 @@
+/* ──────────────────────────────────────────────────────────────────────────
+   autoclaw-rtl.css — AutoClaw RTL patch
+   Loaded last, after the app's own stylesheets, so plain (non-!important)
+   specificity already wins over the app rules in the common case.
+   ────────────────────────────────────────────────────────────────────────── */
+
+/* ── 1. Vazirmatn ──────────────────────────────────────────────────────────
+   Bundled as a single variable WOFF2 (wght 100..900) so every weight the UI
+   asks for resolves without extra requests.                                      */
+
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/vazirmatn-var.woff2") format("woff2");
+}
+
+/* ── 2. The two surfaces that get the Persian face ─────────────────────────
+   The composer and the answer stream. The rest of the chrome keeps the app's
+   system font, which is what the patch was asked to change and nothing else.  */
+
+textarea.input-textarea,
+.markdown-body,
+.msg-block-text,
+.artifact-preview-pane__document .markdown-body,
+.artifact-preview-pane__file-body .markdown-body {
+  font-family: "Vazirmatn", -apple-system, BlinkMacSystemFont, "SF Pro Text",
+    "SF Pro Display", "PingFang SC", sans-serif;
+}
+
+/* Form controls do not inherit font-family from their container in Chromium. */
+textarea.input-textarea {
+  font-family: "Vazirmatn", -apple-system, BlinkMacSystemFont, "SF Pro Text",
+    "SF Pro Display", "PingFang SC", sans-serif;
+}
+
+/* Code keeps its monospaced face: Vazirmatn has no mono metrics and code must
+   never be re-shaped by a UI font. */
+.markdown-body pre,
+.markdown-body code,
+.markdown-body kbd,
+.markdown-body samp,
+[data-source-code-view],
+[data-source-code-view] pre,
+[data-source-code-view] code {
+  font-family: var(--font-code), "IBM Plex Mono", ui-monospace, SFMono-Regular,
+    "SF Mono", Menlo, Monaco, Consolas, monospace;
+}
+
+/* ── 3. Per-block direction ────────────────────────────────────────────────
+   autoclaw-rtl.js sets dir="rtl" (or dir="ltr") on every text-bearing block it
+   inspects: any block whose text contains at least one Arabic-script character
+   becomes RTL, no matter which script the first word is in. Everything else
+   stays LTR. These rules only give the marked block a sane alignment.         */
+
+[dir="rtl"] {
+  text-align: right;
+}
+
+/* ── 4. Always-LTR islands ─────────────────────────────────────────────────
+   Code, terminals, math and the source viewer must never be reordered by the
+   bidi algorithm, even when a Persian sentence surrounds them.                */
+
+pre,
+code,
+kbd,
+samp,
+tt,
+var,
+.katex,
+.katex-display,
+.monaco-editor,
+.monaco-diff-editor,
+.xterm,
+.xterm-screen,
+.xterm-rows,
+[data-source-code-view],
+[data-source-code-view] pre,
+[data-source-code-view] code,
+[dir="ltr"] {
+  direction: ltr !important;
+  unicode-bidi: isolate;
+}
+
+pre,
+code,
+[data-source-code-view] {
+  text-align: left;
+}
+
+/* Inline code inside a Persian paragraph stays a left-to-right island rather
+   than being reordered by the surrounding run. */
+[dir="rtl"] code,
+[dir="rtl"] kbd,
+[dir="rtl"] samp {
+  unicode-bidi: isolate;
+}
+
+/* ── 5. Markdown blocks inside an RTL paragraph ────────────────────────────
+   The app uses physical properties (pl-/border-l-), so mirror the handful that
+   matter for Persian list items and quotes.                                   */
+
+[dir="rtl"] ul,
+[dir="rtl"] ol {
+  padding-left: 0;
+  padding-right: 1.6em;
+}
+
+[dir="rtl"] ul,
+[dir="rtl"] ol,
+[dir="rtl"] menu {
+  list-style-position: outside;
+}
+
+[dir="rtl"] blockquote {
+  border-left: 0;
+  border-right: 3px solid var(--accent1, #fc5d1e);
+  padding-left: 0;
+  padding-right: 1em;
+  border-top-right-radius: 8px;
+  border-bottom-right-radius: 8px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+/* Headings carry a bottom rule that is direction-neutral; nothing to mirror. */
+
+/* Tables: cells are decided one by one, so only the text inside them moves. */
+[dir="rtl"] th,
+[dir="rtl"] td {
+  text-align: right;
+}
+
+/* ── 6. Composer caret ─────────────────────────────────────────────────────
+   A textarea carrying dir="rtl" puts the caret at the right edge and keeps the
+   insertion point next to the text being typed.                              */
+
+textarea[dir="rtl"],
+[contenteditable="true"][dir="rtl"] {
+  text-align: right;
+}
+
+textarea[dir="ltr"],
+[contenteditable="true"][dir="ltr"] {
+  text-align: left;
+}

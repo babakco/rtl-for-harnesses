@@ -34,7 +34,7 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 
 bold "۱/۳  ساخت آرتیفکت‌های رندرر (CSS + preload)"
-node "$ROOT/patches/scripts/build-preload.cjs.js"
+node "$ROOT/patches/scripts/build-preload.cjs"
 
 bold "۲/۳  کلون و پچ‌کردن باندل"
 node "$ROOT/patches/scripts/patch-asar.mjs" --src "$SRC_APP" --out "$OUT_APP"

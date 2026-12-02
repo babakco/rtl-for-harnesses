@@ -14,7 +14,13 @@ version   = CFBundleShortVersionString      → 3.14.4
 scheme    = CFBundleURLTypes:0:CFBundleURLSchemes:0 → zcode
 ```
 
-The output identity is derived: `dev.zcode.app.rtl`, `ZCode-RTL`, `zcode-rtl`.
+The output identity is derived per copy from [`src/variants.mjs`](../src/variants.mjs):
+
+| copy | bundle id | scheme | profile |
+| --- | --- | --- | --- |
+| `ZCode-RTL` | `dev.zcode.app.rtl` | `zcode-rtl` | the original's |
+| `ZCode-RTL-N` | `dev.zcode.app.rtl.N` | `zcode-rtl-N` | its own |
+
 A bundle rename or version bump in a future release therefore needs no code
 change.
 
@@ -25,11 +31,13 @@ decides whether the `ElectronAsarIntegrity` hash is enforced.
 
 ## 1. Copy
 
-`ditto <source> <stage>/ZCode-RTL.app`. `ditto` preserves resource forks, ACLs
+`ditto <source> <stage>/<name>.app`. `ditto` preserves resource forks, ACLs
 and signature metadata that a naive recursive copy drops. On APFS this is a
-clone, so a ~736 MB bundle copies in about two seconds.
+clone, so a ~911 MB bundle copies in about two seconds.
 
-The stage is wiped first, so the build is a pure function of the source.
+The stage is wiped first, so the build is a pure function of the source. Each copy
+is built from the pristine original in turn — never from another copy — so the six
+apps cannot drift apart.
 
 ## 2. Patch `app.asar` (append-only)
 
@@ -94,13 +102,37 @@ the archive side.
 or font, the relevant directives gain `'self'`. The shipped documents have no CSP,
 so this is a guard for future releases, not an active change.
 
+### Isolation edits (numbered copies only)
+
+`ZCode-RTL-1 … -5` additionally rewrite the main-process path resolvers so the copy
+owns its profile. Nine anchors, each asserted to match exactly once:
+
+| file | anchor | effect |
+| --- | --- | --- |
+| data chunk | `ZCODE_DATA_BASE_DIR?.trim()\|\|null` | `getDataBaseDir()` fallback → `.zcode/v2` |
+| same | `Vv()` HOME chain | `setting.json` |
+| same | `tv()` HOME chain | user `AGENTS.md` |
+| same | `Qg()` HOME chain | plugin manifests |
+| same | `ri()` gains a root branch | Computer-Use helper root |
+| `out/main/index.js` | `os()` `homedir()` | `.zcode/cli` |
+| same | `AR()` `homedir()` | `.zcode/computer-use/run` |
+| same | `mo` app-name `??` gains `"<name>"` | **userData folder = the account** |
+| same | `dP()` `let r="zcode"` | per-copy deep-link scheme |
+
+The baked literal is `"<home>/Library/Application Support/<name>"`, wrapped in
+`(process.env.ZCODE_ISOLATED_ROOT?.trim() || "<literal>")` so a copy stays
+relocatable. Full reasoning in [profile-isolation.md](profile-isolation.md).
+
+A missing or duplicated anchor is a hard build error: it means ZCode changed shape
+and the copy would silently share the original's account.
+
 ## 3. Info.plist
 
 ```
-CFBundleIdentifier                              dev.zcode.app.rtl
-CFBundleName / CFBundleDisplayName              ZCode-RTL
-CFBundleURLTypes:0:CFBundleURLName              ZCode-RTL
-CFBundleURLTypes:0:CFBundleURLSchemes:0         zcode-rtl
+CFBundleIdentifier                              dev.zcode.app.rtl[.N]
+CFBundleName / CFBundleDisplayName              ZCode-RTL[-N]
+CFBundleURLTypes:0:CFBundleURLName              ZCode-RTL[-N]
+CFBundleURLTypes:0:CFBundleURLSchemes:0         zcode-rtl[-N]
 ElectronAsarIntegrity:Resources/app.asar:algorithm  SHA256
 ElectronAsarIntegrity:Resources/app.asar:hash       <recomputed header digest>
 ```
@@ -148,14 +180,20 @@ Electron will not start.
 
 ## 7. Install
 
-`pkill` any running copy, replace `/Applications/ZCode-RTL.app` by `ditto` from
-the stage, then drop the stage (unless `--keep-stage`).
+`pkill` any running copy, replace `/Applications/<name>.app` by `ditto` from the
+stage, then drop the stage (unless `--keep-stage`).
+
+Each copy installs as its own app in `/Applications`, so every one is launchable
+from Finder, Launchpad or `open -a "<name>"` independently of the others.
 
 ## Machine-readable record
 
-Each run writes `build/patch-report.json`: source + version, destination, bundle
-id, scheme, header digest, fuse state, byte counts, the documents patched, the
-assets, and the renamed helpers. `--json` also prints it.
+Each run writes `build/patch-report.json`: source + version, and one entry per copy
+with its bundle id, scheme, app path, profile root, header digest, byte counts, the
+documents patched, the assets, the isolation edits applied and the renamed helpers.
+`--json` also prints it. `bin/rebuild-all.mjs` reads `sourceVersion` from it to
+report an upgrade.
+
 ---
 
-توسعه‌دهنده: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)
+Developer: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)

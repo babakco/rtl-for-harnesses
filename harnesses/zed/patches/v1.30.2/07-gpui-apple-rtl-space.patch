@@ -1,0 +1,168 @@
+diff --git a/crates/gpui_apple/src/text_system.rs b/crates/gpui_apple/src/text_system.rs
+index 74cd7cc..70fb38e 100644
+--- a/crates/gpui_apple/src/text_system.rs
++++ b/crates/gpui_apple/src/text_system.rs
+@@ -23,6 +23,13 @@ use core_text::{
+     line::CTLine,
+     string_attributes::kCTFontAttributeName,
+ };
++
++#[link(name = "CoreText", kind = "framework")]
++unsafe extern "C" {
++    /// Not re-exported by the `core-text` crate; its value is the CFString
++    /// `"CTWritingDirection"`.
++    static kCTWritingDirectionAttributeName: core_foundation::string::CFStringRef;
++}
+ use font_kit::{
+     font::Font as FontKitFont,
+     handle::Handle,
+@@ -59,6 +66,22 @@ use crate::open_type::apply_features_and_fallbacks;
+ #[allow(non_upper_case_globals)]
+ const kCGImageAlphaOnly: u32 = 7;
+ 
++/// ZED-RTL: true when `text` holds at least one strongly RTL character.
++/// Same ranges as the row rule used by the editor/markdown RTL patches.
++fn text_has_rtl_char(text: &str) -> bool {
++    text.chars().any(|c| {
++        matches!(c,
++            '\u{0590}'..='\u{08FF}'
++            | '\u{FB50}'..='\u{FDFF}'
++            | '\u{FE70}'..='\u{FEFF}'
++            | '\u{200F}'
++            | '\u{202B}'
++            | '\u{202E}'
++            | '\u{2066}'..='\u{2069}'
++        )
++    })
++}
++
+ /// Apple text system using CoreText for font shaping.
+ pub struct AppleTextSystem(RwLock<AppleTextSystemState>);
+ 
+@@ -213,6 +236,18 @@ impl PlatformTextSystem for AppleTextSystem {
+         self.0.write().layout_line(text, font_size, font_runs)
+     }
+ 
++    fn layout_line_with_direction(
++        &self,
++        text: &str,
++        font_size: Pixels,
++        font_runs: &[FontRun],
++        rtl_base: bool,
++    ) -> LineLayout {
++        self.0
++            .write()
++            .layout_line_with_direction(text, font_size, font_runs, rtl_base)
++    }
++
+     fn recommended_rendering_mode(
+         &self,
+         _font_id: FontId,
+@@ -538,6 +573,16 @@ impl AppleTextSystemState {
+     }
+ 
+     fn layout_line(&mut self, text: &str, font_size: Pixels, font_runs: &[FontRun]) -> LineLayout {
++        self.layout_line_with_direction(text, font_size, font_runs, false)
++    }
++
++    fn layout_line_with_direction(
++        &mut self,
++        text: &str,
++        font_size: Pixels,
++        font_runs: &[FontRun],
++        rtl_base: bool,
++    ) -> LineLayout {
+         // Construct the attributed string, converting UTF8 ranges to UTF16 ranges.
+         let mut string = CFMutableAttributedString::new();
+         let mut max_ascent = 0.0f32;
+@@ -586,6 +631,22 @@ impl AppleTextSystemState {
+                 }
+             }
+         }
++        // ZED-RTL: give mixed paragraphs an RTL base direction (an RLE-style
++        // embedding). CoreText otherwise defaults to LTR, which puts a
++        // leading English run or punctuation on the left even when the
++        // paragraph is Persian; with this attribute the first logical word
++        // sits at the right and the paragraph reads in RTL order. Embedding
++        // (not override) keeps strong LTR runs internally LTR.
++        if rtl_base {
++            let dirs = CFArray::from_CFTypes(&[CFNumber::from(1i32)]);
++            unsafe {
++                string.set_attribute(
++                    CFRange::init(0, string.char_len()),
++                    kCTWritingDirectionAttributeName,
++                    &dirs,
++                );
++            }
++        }
+         // Retrieve the glyphs from the shaped line, converting UTF16 offsets to UTF8 offsets.
+         let line = CTLine::new_with_attributed_string(string.as_concrete_TypeRef());
+         let glyph_runs = line.glyph_runs();
+@@ -632,6 +693,30 @@ impl AppleTextSystemState {
+             }
+         }
+         let typographic_bounds = line.get_typographic_bounds();
++        // ZED-RTL: CoreText hangs trailing logical neutrals (the space just
++        // typed) at negative x for RTL lines (proven with a Swift probe:
++        // neither CTLine nor CTTypesetter honors an RTL base direction
++        // here). Right-aligned painting then shifts the whole words left
++        // until the next character turns the space medial. Shift the content
++        // right so it lives inside [0, width]: the words stop jumping and
++        // the caret (via x_for_index + the editor's RTL end-mirror) lands
++        // at the visual line end. Lines without negative glyphs — including
++        // all LTR lines — are untouched.
++        if text_has_rtl_char(text) {
++            let min_x = runs
++                .iter()
++                .flat_map(|run| run.glyphs.iter())
++                .map(|glyph| f32::from(glyph.position.x))
++                .fold(f32::INFINITY, f32::min);
++            if min_x.is_finite() && min_x < 0.0 {
++                let shift = px(-min_x);
++                for run in runs.iter_mut() {
++                    for glyph in run.glyphs.iter_mut() {
++                        glyph.position.x = glyph.position.x + shift;
++                    }
++                }
++            }
++        }
+         LineLayout {
+             runs,
+             font_size,
+@@ -930,6 +1015,36 @@ mod tests {
+         assert_eq!(glyphs("لا", &[(helvetica, 2), (times, 2)]).len(), 2);
+     }
+ 
++    #[test]
++    fn test_layout_line_rtl_base_direction_reorders_leading_latin() {
++        let fonts = AppleTextSystem::new();
++        let font_id = fonts.font_id(&font("Helvetica")).unwrap();
++        let text = "Hello دنیا";
++        let runs = [FontRun {
++            font_id,
++            len: text.len(),
++        }];
++
++        let x_for = |layout: &gpui::LineLayout, index: usize| -> f32 {
++            layout
++                .runs
++                .iter()
++                .flat_map(|run| run.glyphs.iter())
++                .filter(|glyph| glyph.index == index)
++                .map(|glyph| f32::from(glyph.position.x))
++                .fold(f32::INFINITY, f32::min)
++        };
++
++        let ltr = fonts.layout_line(text, px(16.), &runs);
++        let rtl = fonts.layout_line_with_direction(text, px(16.), &runs, true);
++
++        // LTR base: the leading "Hello" sits on the left of the Persian run.
++        assert!(x_for(&ltr, 0) < x_for(&ltr, "Hello ".len()));
++        // RTL base: the leading logical word now sits on the right, so the
++        // paragraph reads from the right edge.
++        assert!(x_for(&rtl, 0) > x_for(&rtl, "Hello ".len()));
++    }
++
+     #[test]
+     fn test_layout_line_bom_char() {
+         let fonts = AppleTextSystem::new();

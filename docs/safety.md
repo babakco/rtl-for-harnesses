@@ -81,6 +81,9 @@ xattr -dr com.apple.quarantine "/Applications/ZCode-RTL.app"
 - بعد از هر آپدیت برنامهٔ اصلی، همان دستور build را دوباره اجرا کنید.
 - اگر نسخهٔ RTL خودش را آپدیت کرد، ممکن است پچ از بین برود؛ `verify` را
   دوباره اجرا کنید.
+- Antigravity: در نسخهٔ RTL، `dist/updater.js` داخل asar به no-op تبدیل
+  می‌شود تا `electron-updater` نسخهٔ رسمی را نصب نکند و پچ RTL/منطقه را پاک
+  نکند. برای آپدیت، نسخهٔ اصلی را آپدیت و build را تکرار کنید.
 - OpenCode RTL-2 (اگر دستی ساخته شود) مسیر جداگانه دارد؛ build پیش‌فرض این
   مخزن فقط `OpenCode-RTL.app` است.
 

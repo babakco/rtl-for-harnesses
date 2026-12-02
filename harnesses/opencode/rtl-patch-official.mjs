@@ -439,38 +439,81 @@ function patchV2(assetsDir, mainJsPath, mainCssPath) {
       "v2 markdown bidi reset",
     )
   }
-  css = replaceOnce(
+  const userMessageSelector = "[data-component=user-message] [data-slot=user-message-text]"
+  const userMessageStart = css.indexOf(userMessageSelector)
+  if (userMessageStart === -1) throw new Error("Missing v2 user message selector")
+  const userMessageOpen = css.indexOf("{", userMessageStart)
+  const userMessageClose = css.indexOf("}", userMessageOpen)
+  if (userMessageOpen === -1 || userMessageClose === -1) throw new Error("Missing v2 user message block")
+  const userMessageBlock = css.slice(userMessageStart, userMessageClose)
+  let userMessageNext
+  if (userMessageBlock.includes("unicode-bidi:plaintext;")) {
+    userMessageNext = replaceOnce(
+      userMessageBlock,
+      "unicode-bidi:plaintext;",
+      "unicode-bidi:normal;text-align:start;",
+      "v2 user message alignment",
+    )
+  } else if (userMessageBlock.includes("unicode-bidi:normal;")) {
+    userMessageNext = userMessageBlock.includes("text-align:start;")
+      ? userMessageBlock
+      : replaceOnce(userMessageBlock, "unicode-bidi:normal;", "unicode-bidi:normal;text-align:start;", "v2 user message alignment")
+  } else {
+    throw new Error("Missing v2 user message alignment")
+  }
+  css = css.slice(0, userMessageStart) + userMessageNext + css.slice(userMessageClose)
+  const DOCK_PROMPT = "[data-component=dock-prompt][data-kind=question]"
+  css = ensureStartAlignment(
     css,
-    "[data-component=user-message] [data-slot=user-message-text]{white-space:pre-wrap;word-break:break-word;background:var(--v2-background-bg-layer-02);unicode-bidi:plaintext;",
-    "[data-component=user-message] [data-slot=user-message-text]{white-space:pre-wrap;word-break:break-word;background:var(--v2-background-bg-layer-02);unicode-bidi:normal;text-align:start;",
-    "v2 user message alignment",
+    [
+      `${DOCK_PROMPT}:not([data-variant=experimental]) [data-slot=question-text]`,
+      `${DOCK_PROMPT}[data-variant=experimental] [data-slot=question-text]`,
+      `${DOCK_PROMPT} [data-slot=question-text]`,
+    ],
+    "v2 question text alignment",
   )
-  for (const selector of [
-    "[data-component=dock-prompt][data-kind=question] [data-slot=question-text]",
-    "[data-component=dock-prompt][data-kind=question] [data-slot=option-label]",
-    "[data-component=dock-prompt][data-kind=question] [data-slot=option-description]",
-    "[data-component=question-answers] [data-slot=question-answer-item] [data-slot=question-text]",
-    "[data-component=question-answers] [data-slot=question-answer-item] [data-slot=answer-text]",
-    "[data-component=todos] [data-slot=message-part-todo-content]",
-  ]) {
-    css = updateMinCssBlock(css, selector, `${selector} alignment`, (block) =>
-      addMinDeclaration(block, "text-align:start;", `${selector} alignment`),
-    )
-  }
-  const optionSelector = "[data-component=dock-prompt][data-kind=question] [data-slot=question-option]"
-  const optionStart = css.indexOf(optionSelector)
-  if (optionStart === -1) throw new Error("Missing v2 question option selector")
-  const optionOpen = css.indexOf("{", optionStart)
-  const optionClose = css.indexOf("}", optionOpen)
-  if (optionOpen === -1 || optionClose === -1) throw new Error("Missing v2 question option block")
-  const optionBlock = css.slice(optionStart, optionClose)
-  if (optionBlock.includes("text-align:left;")) {
-    css = updateMinCssBlock(css, optionSelector, "v2 question option alignment", (block) =>
-      replaceOnce(block, "text-align:left;", "text-align:start;", "v2 question option alignment"),
-    )
-  } else if (!optionBlock.includes("text-align:start;")) {
-    throw new Error("Missing v2 question option alignment")
-  }
+  css = ensureStartAlignment(
+    css,
+    [
+      `${DOCK_PROMPT}:not([data-variant=experimental]) [data-slot=option-label]`,
+      `${DOCK_PROMPT}[data-variant=experimental] [data-slot=option-label]`,
+      `${DOCK_PROMPT} [data-slot=option-label]`,
+    ],
+    "v2 question option label alignment",
+  )
+  css = ensureStartAlignment(
+    css,
+    [
+      `${DOCK_PROMPT}:not([data-variant=experimental]) [data-slot=option-description]`,
+      `${DOCK_PROMPT}[data-variant=experimental] [data-slot=option-description]`,
+      `${DOCK_PROMPT} [data-slot=option-description]`,
+    ],
+    "v2 question option description alignment",
+  )
+  css = ensureStartAlignment(
+    css,
+    [
+      `${DOCK_PROMPT}:not([data-variant=experimental]) [data-slot=question-option]`,
+      `${DOCK_PROMPT}[data-variant=experimental] [data-slot=question-option]`,
+      `${DOCK_PROMPT} [data-slot=question-option]`,
+    ],
+    "v2 question option alignment",
+  )
+  css = ensureStartAlignment(
+    css,
+    ["[data-component=question-answers] [data-slot=question-answer-item] [data-slot=question-text]"],
+    "v2 answer question alignment",
+  )
+  css = ensureStartAlignment(
+    css,
+    ["[data-component=question-answers] [data-slot=question-answer-item] [data-slot=answer-text]"],
+    "v2 answer text alignment",
+  )
+  css = ensureStartAlignment(
+    css,
+    ["[data-component=todos] [data-slot=message-part-todo-content]"],
+    "v2 todo content alignment",
+  )
 
   // Unlayered pins (v2 selectors: form[data-component=composer] + composer-editor).
   const V2_COMPOSER_PIN =
@@ -487,6 +530,17 @@ function patchV2(assetsDir, mainJsPath, mainCssPath) {
   const V2_DOCK_BIDI_PIN = 'textarea[data-slot="question-custom-input"]{unicode-bidi:normal!important}'
   if (css.includes(V2_DOCK_BIDI_PIN)) throw new Error("Already patched v2 dock bidi pin")
   css += `\n${V2_DOCK_BIDI_PIN}\n`
+  const V2_CUSTOM_FIELD_PIN =
+    ".question-custom-field [data-slot=text-input-v2-input]{unicode-bidi:normal!important;text-align:start}"
+  if (!css.includes(V2_CUSTOM_FIELD_PIN)) css += `\n${V2_CUSTOM_FIELD_PIN}\n`
+  const V2_MESSAGE_FOLD_BIDI_PIN =
+    "[data-component=user-message] [data-slot=user-message-fold]>div{unicode-bidi:normal!important}"
+  if (!css.includes(V2_MESSAGE_FOLD_BIDI_PIN)) css += `\n${V2_MESSAGE_FOLD_BIDI_PIN}\n`
+  const V2_LINE_COMMENT_BIDI_PIN =
+    'textarea[data-slot="line-comment-v2-textarea"],textarea[data-slot="line-comment-textarea"]{unicode-bidi:normal!important}'
+  if (!css.includes(V2_LINE_COMMENT_BIDI_PIN)) css += `\n${V2_LINE_COMMENT_BIDI_PIN}\n`
+  const V2_PAGE_TEXT_BIDI_PIN = "[data-page-text]{unicode-bidi:normal!important}"
+  if (!css.includes(V2_PAGE_TEXT_BIDI_PIN)) css += `\n${V2_PAGE_TEXT_BIDI_PIN}\n`
 
   fs.writeFileSync(mainCssPath, css)
   console.log(
@@ -507,7 +561,7 @@ function findChunkByContent(assetsDir, names, marker, label) {
 // depending on minified Solid component names. Legacy marker names are kept so
 // looksPatched keeps detecting a patched build.
 function v2Runtime(rtlClass) {
-  return `/*V2_RTL_RUNTIME v6*/
+  return `/*V2_RTL_RUNTIME v8*/
 const PROMPT_INPUT_RTL=/${rtlClass}/;
 const MARKDOWN_RTL=/${rtlClass}/;
 const MESSAGE_RTL=/${rtlClass}/;
@@ -533,16 +587,16 @@ function applyMarkdownDirections(root){
 }
 function applyMessageDirections(root){
   const els=[];
-  if(root instanceof Element&&root.matches?.('[data-slot="user-message-text"]'))els.push(root);
-  root.querySelectorAll?.('[data-slot="user-message-text"]').forEach(e=>els.push(e));
+  if(root instanceof Element&&root.matches?.('[data-slot="user-message-text"],[data-page-text]'))els.push(root);
+  root.querySelectorAll?.('[data-slot="user-message-text"],[data-page-text]').forEach(e=>els.push(e));
   els.forEach(e=>v2ApplyDir(e,v2RtlDir(e.textContent)));
 }
-const V2_DOCK_TEXT_SELECTOR='[data-slot="question-text"],[data-slot="question-option"],[data-slot="answer-text"],textarea[data-slot="question-custom-input"],[data-slot="message-part-todo-content"]';
+const V2_DOCK_TEXT_SELECTOR='[data-slot="question-text"],[data-slot="question-option"],[data-slot="answer-text"],textarea[data-slot="question-custom-input"],.question-custom-field,[data-slot="message-part-todo-content"],textarea[data-slot="line-comment-v2-textarea"],textarea[data-slot="line-comment-textarea"]';
 const V2_DOCK_SCOPE_SELECTOR='[data-component="session-question-dock"],[data-component="question-answers"],[data-component="todos"],[data-component="session-todo-dock"]';
 function dockTextDirectionText(el){
-  const t=el instanceof HTMLTextAreaElement?el.value:(el.textContent??"");
-  const c=el.querySelector?.('textarea[data-slot="question-custom-input"]');
-  if(c instanceof HTMLTextAreaElement&&c.value)return t+"\\n"+c.value;
+  const t=el instanceof HTMLTextAreaElement||el instanceof HTMLInputElement?el.value:(el.textContent??"");
+  const c=el.querySelector?.('textarea[data-slot="question-custom-input"], .question-custom-field input, .question-custom-field textarea');
+  if((c instanceof HTMLTextAreaElement||c instanceof HTMLInputElement)&&c.value)return t+"\\n"+c.value;
   return t;
 }
 function applyDockTextDirections(root){
@@ -621,7 +675,8 @@ function bootstrapV2Rtl(){
       const t=e.target;
       const host=t instanceof HTMLElement?(t.closest?.("[data-component=composer-editor]")||t.closest?.("[data-component=prompt-input][role=textbox]")):null;
       if(host)applyComposerDirections(host);
-      if(t instanceof HTMLTextAreaElement&&t.matches?.('textarea[data-slot="question-custom-input"]'))v2ApplyDir(t,v2RtlDir(t.value));
+      if(t instanceof HTMLTextAreaElement&&t.matches?.('textarea[data-slot="question-custom-input"],textarea[data-slot="line-comment-v2-textarea"],textarea[data-slot="line-comment-textarea"]'))v2ApplyDir(t,v2RtlDir(t.value));
+      if((t instanceof HTMLTextAreaElement||t instanceof HTMLInputElement)&&t.closest?.(".question-custom-field"))v2ApplyDir(t,v2RtlDir(t.value));
     },true);
     applyV2Rtl(document);
     observePierreDocViewers(null);
@@ -822,6 +877,36 @@ function addMinDeclaration(block, declaration, label) {
   return `${block};${declaration}`
 }
 
+function ensureStartAlignment(text, selectors, label) {
+  let next = text
+  let matched = 0
+  for (const selector of selectors) {
+    let cursor = 0
+    for (;;) {
+      const start = next.indexOf(selector, cursor)
+      if (start === -1) break
+      const open = next.indexOf("{", start)
+      if (open === -1) throw new Error(`Missing ${label} block`)
+      const close = next.indexOf("}", open)
+      if (close === -1) throw new Error(`Missing ${label} block`)
+      const block = next.slice(start, close)
+      if (block.includes("text-align:start;")) {
+        matched += 1
+        cursor = close
+        continue
+      }
+      const updated = block.includes("text-align:left;")
+        ? block.replace("text-align:left;", "text-align:start;")
+        : (block.endsWith(";") ? block : block + ";") + "text-align:start;"
+      next = next.slice(0, start) + updated + next.slice(close)
+      matched += 1
+      cursor = start + updated.length
+    }
+  }
+  if (matched === 0) throw new Error(`Missing ${label} selector`)
+  return next
+}
+
 function addDeclarations(block, declarations, label) {
   let updated = block
   for (const declaration of declarations) updated = addDeclaration(updated, declaration, label)
@@ -885,18 +970,24 @@ function patchRtl2Isolation(root) {
   if (fs.readFileSync(indexJs, "utf8").includes(RTL2_APP_ID)) throw new Error("Already patched RTL-2 isolation (index.js)")
 
   let index = fs.readFileSync(indexJs, "utf8")
-  index = replaceOnce(
-    index,
-    "{dev:`OpenCode Dev`,beta:`OpenCode Beta`,prod:`OpenCode`}",
-    "{dev:`OpenCode Dev`,beta:`OpenCode Beta`,prod:`OpenCode-RTL-2`}",
-    "RTL-2 app name map",
-  )
-  index = replaceOnce(
-    index,
-    "{dev:`ai.opencode.desktop.dev`,beta:`ai.opencode.desktop.beta`,prod:`ai.opencode.desktop`}",
-    "{dev:`ai.opencode.desktop.dev`,beta:`ai.opencode.desktop.beta`,prod:`" + RTL2_APP_ID + "`}",
-    "RTL-2 app id map",
-  )
+  const nameMapNew = "{local:`OpenCode Dev`,dev:`OpenCode Dev`,beta:`OpenCode Beta`,prod:`OpenCode`}"
+  const nameMapOld = "{dev:`OpenCode Dev`,beta:`OpenCode Beta`,prod:`OpenCode`}"
+  const nameMapPatched = nameMapNew.replace("prod:`OpenCode`}", "prod:`OpenCode-RTL-2`}")
+  const nameMapPatchedOld = "{dev:`OpenCode Dev`,beta:`OpenCode Beta`,prod:`OpenCode-RTL-2`}"
+  if (index.includes(nameMapNew)) {
+    index = replaceOnce(index, nameMapNew, nameMapPatched, "RTL-2 app name map")
+  } else {
+    index = replaceOnce(index, nameMapOld, nameMapPatchedOld, "RTL-2 app name map")
+  }
+  const idMapNew = "{local:`ai.opencode.desktop.dev`,dev:`ai.opencode.desktop.dev`,beta:`ai.opencode.desktop.beta`,prod:`ai.opencode.desktop`}"
+  const idMapOld = "{dev:`ai.opencode.desktop.dev`,beta:`ai.opencode.desktop.beta`,prod:`ai.opencode.desktop`}"
+  const idMapPatched = idMapNew.replace("prod:`ai.opencode.desktop`}", "prod:`" + RTL2_APP_ID + "`}")
+  const idMapPatchedOld = "{dev:`ai.opencode.desktop.dev`,beta:`ai.opencode.desktop.beta`,prod:`" + RTL2_APP_ID + "`}"
+  if (index.includes(idMapNew)) {
+    index = replaceOnce(index, idMapNew, idMapPatched, "RTL-2 app id map")
+  } else {
+    index = replaceOnce(index, idMapOld, idMapPatchedOld, "RTL-2 app id map")
+  }
   index = replaceOnce(
     index,
     "OPENCODE_DISABLE_EMBEDDED_WEB_UI=`true`,",

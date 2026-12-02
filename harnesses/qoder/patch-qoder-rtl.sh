@@ -1,5 +1,5 @@
 #!/bin/bash
-# Qoder-RTL patcher — v3.2 (Qoder 0.4.2+)
+# Qoder-RTL patcher — v3.4 (Qoder 0.6.1)
 # هر بار از روی /Applications/Qoder.app یک نسخه تازه می‌سازد:
 #   /Applications/Qoder-RTL.app
 # تغییرات: پاراگراف/جمله‌ای که حتی یک کلمه فارسی داشته باشد (حتی با شروع انگلیسی)
@@ -7,6 +7,16 @@
 # (.loop-rich-editor کامپوزر جدید) و پیش‌نمایش فایل‌های Markdown در workspace
 # (WorkspaceFileViewer/CodeMirror) => RTL + فونت وزیرمتن.
 # کد (pre/code) و ادیتور کد LTR می‌ماند.
+# v3.4: سازگاری با Qoder 0.6.1 — ساختار DOM و سلکتورها همان‌اند (چت، کامپوزر
+#      .loop-rich-editor، ویوئر فایل با data-markdown-file-preview /
+#      data-workspace-source-file-viewer و cmTile)، فقط متغیر رنگ حاشیهٔ
+#      نقل‌قول (--q7cd089) در CSS جدید وجود ندارد و در rtl-fa.css با
+#      color-mix جایگزین شد؛ در main نیز کلاس اسکیولدر آپدیت مثل 0.5.17 از
+#      روی لاگر DesktopUpdateScheduler پیدا و غیرفعال می‌شود.
+# v3.3: سازگاری با Qoder 0.5.17 — منطق main به out/main/electronMain.js (ESM) منتقل شده؛
+#      anchor اسکیولدر آپدیت با نام کلاس (از روی لاگر DesktopUpdateScheduler) پیدا می‌شود
+#      تا تغییر نام‌های minified بین بیلدها پچ را نشکند؛ تزریق CSS بعد از آخرین
+#      <link rel=stylesheet> (اسم CSSها در 0.5.17 hash شده‌اند و الگوی index-*.css نیست)
 # v3.2: RTL روی کانتینر پایدار فایل (CodeMirror تغییرات داخل .cm-content را برمی‌گرداند)
 # v3.1: + تب Source فایل‌های workspace + زمان‌بند مقاوم در پنجرهٔ مخفی (rAF نمی‌چرخد)
 # v3.0: + پیش‌نمایش Markdown در workspace (خطوط cm-markdown در CodeMirror)
@@ -24,7 +34,7 @@ JS="$SCRIPT_DIR/rtl-fa.js"
 F_REG="$SCRIPT_DIR/vazirmatn-regular.woff2"
 F_MED="$SCRIPT_DIR/vazirmatn-medium.woff2"
 F_BOLD="$SCRIPT_DIR/vazirmatn-bold.woff2"
-PATCH_VER="v3.2"
+PATCH_VER="v3.4"
 TMP="$(mktemp -d /tmp/qoder-rtl-XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -72,19 +82,20 @@ e = find(hdr, '/out/renderer/index.html')
 html = data[int(e['offset']):int(e['offset'])+int(e['size'])].decode('utf-8')
 if 'rtl-fa.js' not in html:
     inject = '<link rel="stylesheet" href="./rtl-fa.css">\n    <script src="./rtl-fa.js" defer></script>'
-    # حالت ۱: بعد از آخرین <link rel=stylesheet ... index-*.css>
-    m = list(re.finditer(r'<link rel="stylesheet"[^>]*href="\./assets/index-[^"]+\.css"[^>]*>', html))
+    # حالت ۱: بعد از آخرین <link rel=stylesheet ...> (در 0.5.17 اسم CSSها hash شده‌اند
+    # و دیگر با index-*.css شروع نمی‌شوند، پس روی خودِ تگ stylesheet انکر می‌زنیم)
+    m = list(re.finditer(r'<link rel="stylesheet"[^>]*>', html))
     if m:
         last = m[-1]
         pos = last.end()
         html = html[:pos] + '\n    ' + inject + html[pos:]
-        print('anchor: after index-*.css')
+        print('anchor: after last stylesheet link')
     elif '</head>' in html:
         html = html.replace('</head>', '    ' + inject + '\n  </head>', 1)
         print('anchor: fallback </head>')
     else:
         raise SystemExit('no </head> found for injection')
-    html = html.replace('</head>', '  <!-- qoder-rtl v3.2 -->\n  </head>', 1) if 'qoder-rtl v3.2' not in html else html
+    html = html.replace('</head>', '  <!-- qoder-rtl v3.4 -->\n  </head>', 1) if 'qoder-rtl v3.4' not in html else html
 else:
     print('already injected, skipping')
 with open(out, 'w', encoding='utf-8') as f:
@@ -98,9 +109,12 @@ EOF
 #   - هیچ چک خودکاری در استارتاپ یا هنگام فوکوس پنجره انجام نمی‌شود
 #   - دکمهٔ «بررسی بروزرسانی» در تنظیمات دستی همچنان کار می‌کند
 #   - تابع S6e و ثبت پروتکل (qoder://) دست‌نخورده می‌مانند
+# v3.3: فایل هدف از out/main/index.js به out/main/electronMain.js (ESM) منتقل شده
+# و به‌جای anchor ثابت، کلاس اسکیولدر از روی لاگر DesktopUpdateScheduler پیدا
+# می‌شود تا تغییر نام‌های minified بین بیلدها پچ را نشکند.
 log "غیرفعال کردن بررسی خودکار بروزرسانی..."
-python3 - "$ASAR" "$TMP/main.js" <<'EOF'
-import struct, json, sys
+_MAIN_OUT="$(python3 - "$ASAR" "$TMP/main.js" <<'EOF'
+import struct, json, sys, re
 asar, out = sys.argv[1], sys.argv[2]
 with open(asar,'rb') as f:
     a,b,c,d = struct.unpack('<IIII', f.read(16))
@@ -112,28 +126,73 @@ def find(node, path):
     for p in path.strip('/').split('/'):
         node = node['files'][p]
     return node
-e = find(hdr, '/out/main/index.js')
-js = data[int(e['offset']):int(e['offset'])+int(e['size'])].decode('utf-8')
-anchor = 'l.set(P_e,new We(Yde,[{enabled:c}]))'
-patched = 'l.set(P_e,new We(Yde,[{enabled:!1}]))/*qoder-rtl:auto-update-off*/'
-if 'qoder-rtl:auto-update-off' in js:
-    print('already patched, skipping')
-elif js.count(anchor) != 1:
-    print(f'anchor not found in this Qoder build ({js.count(anchor)} matches) — leaving main.js untouched')
-else:
-    js = js.replace(anchor, patched, 1)
-    print('auto-update scheduler disabled')
+def read_txt(path):
+    e = find(hdr, path)
+    return data[int(e['offset']):int(e['offset'])+int(e['size'])].decode('utf-8')
+def exists(path):
+    node = hdr
+    for part in path.strip('/').split('/'):
+        node = node.get('files', {}).get(part)
+        if node is None:
+            return False
+    return True
+candidates = [p for p in ('out/main/electronMain.js', 'out/main/index.js') if exists(p)]
+if not candidates:
+    raise SystemExit('no out/main/*.js candidate found in asar')
+MARK = 'qoder-rtl:auto-update-off'
+LOG = 'createLogger("DesktopUpdateScheduler")'
+main_path, js, status = None, None, None
+for p in candidates:
+    txt = read_txt(p)
+    if MARK in txt:
+        main_path, js, status = p, txt, 'already patched, skipping'
+        break
+    if LOG in txt:
+        main_path, js = p, txt
+        break
+if main_path is None:
+    p = candidates[0]
+    main_path, js = p, read_txt(p)
+    status = 'scheduler log string not found in this build — leaving main untouched'
+elif status is None:
+    m = re.search(r'createLogger\("DesktopUpdateScheduler"\)', js)
+    cm = re.findall(r'([A-Za-z_$][\w$]*)=class\b', js[:m.start()][-4000:])
+    if not cm:
+        status = 'scheduler class not located — leaving main untouched'
+    else:
+        cls = cm[-1]
+        reg = re.search(r'new [A-Za-z_$][\w$]*\(' + re.escape(cls) + r',\s*(\[[^\]]*\])\)', js)
+        if not reg or 'enabled:' not in reg.group(1):
+            status = f'registration of scheduler class {cls} not found — leaving main untouched'
+        else:
+            opts = reg.group(1)
+            new_opts = re.sub(r'enabled:[^,}\]]+', 'enabled:!1', opts, count=1)
+            patched = reg.group(0).replace(opts, new_opts) + '/*' + MARK + '*/'
+            js = js[:reg.start()] + patched + js[reg.end():]
+            status = 'auto-update scheduler disabled'
 with open(out, 'w', encoding='utf-8') as f:
     f.write(js)
+print('MAINREL=' + main_path)
+print(status)
 print('main.js ready', len(js))
 EOF
-node --check "$TMP/main.js" >/dev/null 2>&1 || fail "خطای نحوی در main.js پچ‌شده"
+)"
+# از خروجی python فقط خط MAINREL= را می‌گیریم؛ بقیه خطوط گزارش وضعیت‌اند
+MAIN_REL="$(printf '%s\n' "$_MAIN_OUT" | sed -n 's/^MAINREL=//p')"
+[[ -n "$MAIN_REL" ]] || fail "مسیر فایل main در asar پیدا نشد"
+printf '%s\n' "$_MAIN_OUT" | grep -v '^MAINREL=' | sed 's/^/[qoder-rtl] /'
+log "فایل main هدف: $MAIN_REL"
+# چک نحوی: بیلد جدید ESM است، پس اول به‌صورت .mjs چک می‌شود؛ CJS هم پشتیبانی می‌ماند
+cp "$TMP/main.js" "$TMP/main-check.mjs"
+if ! node --check "$TMP/main-check.mjs" >/dev/null 2>&1; then
+  node --check "$TMP/main.js" >/dev/null 2>&1 || fail "خطای نحوی در main.js پچ‌شده"
+fi
 
 # ۳) تزریق جراحی به asar (unpackedها دست نخورده می‌مانند)
 log "تزریق فایل‌های RTL به app.asar (جراحی، بدون دست‌زدن به nativeها)..."
 python3 "$PATCH_ASAR" "$ASAR" "$TMP/app.asar" \
   --replace "out/renderer/index.html=$TMP/index.html" \
-  --replace "out/main/index.js=$TMP/main.js" \
+  --replace "$MAIN_REL=$TMP/main.js" \
   --add "out/renderer/rtl-fa.css=$CSS" \
   --add "out/renderer/rtl-fa.js=$JS" \
   --add "out/renderer/assets/vazirmatn-regular.woff2=$F_REG" \
@@ -219,7 +278,7 @@ EOF
 
 # تأیید اینکه پچ واقعاً داخل بیلد نهایی نشسته است
 log "تأیید اعمال پچ..."
-python3 - "$ASAR" <<'EOF' || fail "پچ داخل asar نهایی اعمال نشده"
+python3 - "$ASAR" "$MAIN_REL" <<'EOF' || fail "پچ داخل asar نهایی اعمال نشده"
 import struct, json, sys
 with open(sys.argv[1],'rb') as f:
     a,b,c,d = struct.unpack('<IIII', f.read(16))
@@ -234,7 +293,7 @@ def read(path):
     with open(sys.argv[1],'rb') as f:
         f.seek(base + int(e['offset']))
         return f.read(int(e['size']))
-main = read('/out/main/index.js').decode('utf-8')
+main = read('/' + sys.argv[2].strip('/')).decode('utf-8')
 html = read('/out/renderer/index.html').decode('utf-8')
 checks = [
     ('تزریق rtl-fa.js در index.html', 'rtl-fa.js' in html),
@@ -273,7 +332,7 @@ cat <<EOF
    اما جای حباب (راست) عوض نشود.
  • تست کامپوزر (جدید): در باکس ورودی فارسی بنویسید —
    ورودی باید راست‌چین شود؛ منشن @file چپ‌چین می‌ماند.
-  • کنسول DevTools باید "[qoder-rtl] active v3.2.0" را نشان دهد.
+  • کنسول DevTools باید "[qoder-rtl] active v3.4.0" را نشان دهد.
  • بروزرسانی (v2.1): چک خودکار خاموش است — نه ۳۰ ثانیه بعد از
    اجرا، نه هنگام فوکوس پنجره. بررسی دستی سر جایش است:
    تنظیمات ← بررسی بروزرسانی. در لاگ باید این خط را ببینید:

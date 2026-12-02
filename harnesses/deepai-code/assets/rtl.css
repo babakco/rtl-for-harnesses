@@ -1,0 +1,137 @@
+/* ============================================================================
+ * DeepAI Code RTL — rtl.css
+ *
+ * این فایل در build داخل app.asar و در مسیر
+ *   apps/server/dist/client/deepai-rtl/rtl.css
+ * قرار می‌گیرد و از طریق <link> در index.html لود می‌شود.
+ * مسیر فونت‌ها نسبی است: ./fonts/*.woff2  (کنار همین فایل)
+ *
+ * دو کار انجام می‌دهد:
+ *   ۱) فونت نوشتار (پنجرهٔ تایپ، پاسخ مدل، فایل‌های md/txt) → Vazirmatn
+ *   ۲) ظاهر راست‌به‌چپ برای بلوک‌هایی که rtl.js با
+ *      data-deepai-rtl علامت زده است (کد و ترمینال هرگز علامت نمی‌خورند)
+ * ========================================================================== */
+
+/* ---------- ۱) فونت وزیرمتن ---------- */
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src:
+    url("./fonts/Vazirmatn-Variable.woff2") format("woff2-variations"),
+    url("./fonts/Vazirmatn-Regular.woff2") format("woff2"),
+    url("./fonts/Vazirmatn-Bold.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src:
+    url("./fonts/Vazirmatn-Regular.woff2") format("woff2"),
+    url("./fonts/Vazirmatn-Variable.woff2") format("woff2-variations");
+}
+
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src:
+    url("./fonts/Vazirmatn-Bold.woff2") format("woff2"),
+    url("./fonts/Vazirmatn-Variable.woff2") format("woff2-variations");
+}
+
+:root {
+  --deepai-rtl-font: "Vazirmatn", "Atkinson Hyperlegible Next", -apple-system,
+    BlinkMacSystemFont, "Segoe UI", Tahoma, "Noto Sans Arabic", sans-serif;
+}
+
+/* ---------- ۲) فونت نوشتار ---------- */
+/* پاسخ‌های مدل، فایل‌های markdown/txt، پنجرهٔ تایپ و فیلدهای متنی،
+ * و هر بلوکی که rtl.js آن را فارسی تشخیص داده است — از جمله
+ * نام سشن‌ها در سایدبار و تب‌ها.
+ * !important چون استایل خود اپ بعد از این فایل تزریق می‌شود. */
+[data-message-content],
+[data-message-role],
+.chat-markdown,
+.composer-tiptap,
+.ProseMirror,
+[dir="rtl"][data-deepai-rtl],
+textarea,
+input[type="text"],
+input[type="search"],
+input[type="url"],
+input[type="email"],
+input[type="tel"],
+input[type="password"],
+input[type="number"],
+input:not([type]),
+[contenteditable="true"],
+[contenteditable="plaintext-only"] {
+  font-family: var(--deepai-rtl-font) !important;
+}
+
+/* کد (چه inline و چه بلوک) فونت مونواسپیس خودش را نگه می‌دارد. */
+:is(.chat-markdown, .composer-tiptap, .ProseMirror) :is(pre, code, kbd, samp),
+[dir="rtl"][data-deepai-rtl] :is(pre, code, kbd, samp) {
+  font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+}
+
+/* ---------- ۳) جهت راست‌به‌چپ ---------- */
+/* rtl.js فقط روی بلوک‌هایی که متن فارسی دارند این دو اتریبیوت را می‌گذارد.
+ * data-deepai-rtl="align"  → تراز راست هم اعمال شود
+ * data-deepai-rtl="keep"   → تراز اصلی (مثلاً center) دست‌نخورده بماند  */
+[dir="rtl"][data-deepai-rtl] {
+  unicode-bidi: isolate;
+}
+
+[dir="rtl"][data-deepai-rtl="align"] {
+  text-align: right;
+}
+
+/* لیست‌ها: اپ از padding-left فیزیکی استفاده می‌کند، پس در RTL باید آینه شود. */
+[dir="rtl"][data-deepai-rtl] :is(ul, ol),
+:is(ul, ol)[dir="rtl"][data-deepai-rtl] {
+  padding-left: 0;
+  padding-right: var(--list-gutter, 1.25rem);
+}
+
+[dir="rtl"][data-deepai-rtl] li.task-list-item input[type="checkbox"] {
+  margin-left: 0.35em;
+  margin-right: calc(-1 * var(--list-gutter, 1.25rem));
+}
+
+/* نقل‌قول: حاشیهٔ سمت چپ باید به سمت راست برود. */
+blockquote[dir="rtl"][data-deepai-rtl],
+[dir="rtl"][data-deepai-rtl] blockquote {
+  border-left: 0;
+  border-right: 2px solid var(--contrast-border, currentColor);
+  padding-left: 0;
+  padding-right: 0.8rem;
+}
+
+/* جدول‌های markdown در حالت RTL از راست شروع می‌شوند. */
+table[dir="rtl"][data-deepai-rtl] {
+  direction: rtl;
+  margin-left: auto;
+  margin-right: 0;
+}
+
+/* پیش‌نمایش فایل متنی ساده (pre غیر کد) باید با فونت فارسی نمایش داده شود. */
+pre[dir="rtl"][data-deepai-rtl] {
+  font-family: var(--deepai-rtl-font) !important;
+}
+
+/* متن‌های inline و اعداد داخل پاراگراف فارسی جدا (isolate) می‌مانند تا
+ * ترتیب کاراکترها به‌هم نریزد. */
+[dir="rtl"][data-deepai-rtl] :is(bdi, .ag-num) {
+  unicode-bidi: isolate;
+}
+
+/* ---------- ۴) نشانگر وضعیت (فقط برای تشخیص/عیب‌یابی) ---------- */
+html[data-deepai-rtl-on="1"] {
+  --deepai-rtl-active: 1;
+}

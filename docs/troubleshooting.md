@@ -57,6 +57,52 @@ codesign --verify --deep --strict "/Applications/<RTL>.app"
 اصلی. برای Codex، ترتیب امضا اهمیت دارد؛ اسکریپت خودش این کار را انجام
 می‌دهد و نباید دستی وسط کار دخالت کرد.
 
+## Antigravity: «Language server crashed: killed by signal SIGKILL»
+
+این خط در `~/Library/Logs/Antigravity/main.log` یعنی باینری
+`Contents/Resources/bin/language_server` پچ شده ولی امضای کهنهٔ گوگل روی آن
+مانده است. macOS به‌محض اجرای صفحهٔ کدِ تغییرکرده، پروسه را با `SIGKILL`
+می‌کشد (به همین دلیل `language_server --stamp` از ترمینال کار می‌کند ولی
+برنامه صفحهٔ سفید می‌دهد).
+
+`codesign --deep` فایل‌های `Contents/Resources/bin` را امضا نمی‌کند. اسکریپت
+هارنس حالا اول خود باینری را ad-hoc امضا می‌کند و بعد باندل را. بررسی:
+
+```bash
+codesign -dv --verbose=2 \
+  "/Applications/Antigravity RTL.app/Contents/Resources/bin/language_server" 2>&1 \
+  | grep -E "Signature|Authority"
+```
+
+باید `Signature=adhoc` ببینید، نه `Authority=Developer ID Application: Google LLC`.
+اگر کهنه بود، build را دوباره اجرا کنید:
+
+```bash
+cd harnesses/antigravity
+bash tools/apply-rtl-patch.sh --no-launch
+```
+
+## Antigravity: «User location is not supported» / «Unable to verify account eligibility»
+
+پچ منطقه اعمال نشده یا نسخهٔ اصلی آپدیت شده و الگوی بایت عوض شده است:
+
+```bash
+cd harnesses/antigravity
+python3 tools/patch-region-bypass.py --app "/Applications/Antigravity RTL.app" --check
+```
+
+- خروجی `already patched` → پچ هست؛ مشکل شبکه یا اکانت است.
+- خروجی `unpatched` → build را دوباره اجرا کنید.
+- خطای `gate signature not found` → نسخهٔ جدید الگوی بایت را عوض کرده؛
+  `tools/patch-region-bypass.py` را با الگوی پچرهای مرجع به‌روز کنید.
+
+اگر شبکه به `accounts.google.com` یا `*.googleapis.com` دسترسی ندارد، پچ
+باینری کافی نیست:
+
+```bash
+bash tools/launch-rtl.sh --proxy socks5://127.0.0.1:10808
+```
+
 ## برنامه باز نمی‌شود
 
 - Console.app را باز کنید و پیام‌های برنامه را ببینید.

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * build-preload.cjs.js — ساخت آرتیفکت‌های رندرر پچ RTL
+ * build-preload.cjs — ساخت آرتیفکت‌های رندرر پچ RTL
  *
  * ورودی‌ها :
  *   patches/rtl.css         استایل (ارجاع فونت با مسیر ./fonts)
@@ -13,7 +13,7 @@
  *   patches/rtl-preload.cjs  قلاب preload به‌صورت CommonJS
  *                             (برای dist/main/preload.js و model-menu-preload.js)
  *
- * اجرا: node patches/scripts/build-preload.cjs.js
+ * اجرا: node patches/scripts/build-preload.cjs
  */
 "use strict";
 
@@ -51,7 +51,7 @@ const banner = `/* ============================================================
  * MiniMax Code-RTL — rtl-preload.cjs
  * ⚠️ فایل تولیدشده (AUTO-GENERATED) — دستی ویرایش نکنید.
  * منبع     : patches/rtl.css + patches/rtl-autodir.js
- * بازسازی  : node patches/scripts/build-preload.cjs.js
+ * بازسازی  : node patches/scripts/build-preload.cjs
  * ============================================================ */`;
 
 const cssLiteral = JSON.stringify(inlineCss);

@@ -2,7 +2,7 @@
  * MiniMax Code-RTL — rtl-preload.cjs
  * ⚠️ فایل تولیدشده (AUTO-GENERATED) — دستی ویرایش نکنید.
  * منبع     : patches/rtl.css + patches/rtl-autodir.js
- * بازسازی  : node patches/scripts/build-preload.cjs.js
+ * بازسازی  : node patches/scripts/build-preload.cjs
  * ============================================================ */
 "use strict";
 (function () {

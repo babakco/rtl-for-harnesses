@@ -305,6 +305,7 @@ rule with 3 new standalone cases (`؟Hello...؟`, `...سلام...`, `(test)...`;
 نصب فعلی `/Applications/Zed-RTL.app` همین بیلد است (بکاپ‌های قبلی با
 پسوند تاریخ کنارش هستند). درخت کار تمیز و همه پچ‌ها `apply --check`
 خورده‌اند؛ لاگ موقت diagnóstico باقی نمانده است.
+
 ---
 
-توسعه‌دهنده: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)
+Developer: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)

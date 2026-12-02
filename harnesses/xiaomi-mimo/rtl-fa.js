@@ -18,8 +18,12 @@
  *   pre / code / kbd / samp / tt, the code editor, the terminal, math (KaTeX),
  *   canvases, and anything marked [data-rtl-skip].
  *
- * This file is injected into app.asar (out/renderer/rtl-fa.js) and referenced
- * from out/renderer/index.html. See patch-xiaomi-mimo-rtl.sh.
+ * Delivery (both layouts, see patch-xiaomi-mimo-rtl.sh):
+ *   - legacy (<=26.922): injected into app.asar as out/renderer/rtl-fa.js,
+ *     referenced from out/renderer/index.html.
+ *   - runtime-seed (>=26.1106): embedded base64 in launch.cjs
+ *     (patch_launch.py) and injected per-launch into every webContents
+ *     via executeJavaScript on dom-ready; the signed runtime is untouched.
  * ---------------------------------------------------------------------------
  */
 (function () {

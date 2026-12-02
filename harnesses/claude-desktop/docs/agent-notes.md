@@ -63,6 +63,13 @@ Runtime deps: `npx` (Node ≥16), `codesign` (Xcode CLT).
   Anthropic signature and auto-update keep working. Both apps share bundle id
   `com.anthropic.claudefordesktop` and the same profile — never run them at the
   same time.
+- The copy is made with `ditto --noextattr`, **not** `cp -R`. On macOS 27 the
+  original app carries a protected `com.apple.macl` (App Management) xattr;
+  `cp -R` copies it and the RTL copy becomes read-only for the patch process, so
+  repacking `app.asar` fails with `Operation not permitted`. Stripping extended
+  attributes keeps the copy modifiable. Do not switch back to `cp -R`.
+- `quit_claude` force-kills a stuck RTL app (a modal alert can make it ignore
+  SIGTERM) before replacing the copy.
 - Injection is idempotent via the `CLAUDE RTL PATCH START`/`END` markers.
   `--force` strips everything from the first `PATCH START` to the last
   `FONT END` marker (python3) before re-injecting — needed when the payload

@@ -187,16 +187,25 @@ bun run build:sdk
 BUILT_APP="apps/examples/desktop-app/src-tauri/target/release/bundle/macos/Cline RTL.app"
 BUILT_APP_ABS="$SRC_DIR/$BUILT_APP"
 
+# Build ONLY the .app bundle. The DMG target is skipped on purpose: tauri's
+# macOS bundler copies the app into /Applications while assembling the DMG, and
+# that copy keeps tauri's own ad-hoc signature, which fails `codesign --verify`
+# ("code has no resources but signature indicates they must be present") and so
+# refuses to launch. Only package-desktop.ts re-signs the bundle it builds; the
+# stray /Applications copy stays broken.
+if ! (cd apps/examples/desktop-app && ALLOW_UNSIGNED_MAC=1 bun run build:binary --bundles app); then
+	echo "tauri build failed."
+	exit 1
+fi
+if [ ! -d "$BUILT_APP_ABS" ]; then
+	echo "Build failed and no app bundle at $BUILT_APP"
+	exit 1
+fi
+
 # Local-only ad-hoc signed macOS package (no Developer ID/notarization).
-# `tauri build` also bundles a .dmg, and bundle_dmg.sh intermittently fails in
-# headless sessions; that does not affect the .app, so fall back to signing the
-# app bundle ourselves instead of losing the whole build.
-if ! (cd apps/examples/desktop-app && ALLOW_UNSIGNED_MAC=1 bun run package:desktop:mac); then
-	echo "package:desktop:mac failed; falling back to the raw .app bundle."
-	if [ ! -d "$BUILT_APP_ABS" ]; then
-		echo "Build failed and no app bundle at $BUILT_APP"
-		exit 1
-	fi
+# `--skip-build` keeps the tauri build above as the single build step.
+if ! (cd apps/examples/desktop-app && ALLOW_UNSIGNED_MAC=1 bun run package:desktop:mac --skip-build); then
+	echo "package:desktop:mac failed; signing the bundle directly."
 	codesign --force --deep --sign - "$BUILT_APP_ABS"
 fi
 
@@ -210,3 +219,20 @@ mkdir -p "$OUT_DIR"
 rm -rf "$OUT_DIR/Cline RTL.app"
 cp -R "$BUILT_APP_ABS" "$OUT_DIR/Cline RTL.app"
 echo "Cline RTL.app installed to $OUT_DIR/Cline RTL.app"
+
+# The installed copy must carry a valid signature or macOS refuses to launch
+# it, so verify the copy that actually landed in OUT_DIR.
+if ! codesign --verify --deep --strict "$OUT_DIR/Cline RTL.app" 2>/dev/null; then
+	echo "WARNING: the installed copy has an invalid signature and will not launch."
+	exit 1
+fi
+
+# A stale copy in /Applications (left over from an older DMG-based build) has
+# tauri's own broken ad-hoc signature and fails to launch; point it out instead
+# of letting the user double-click a dead app.
+STALE_APP="/Applications/Cline RTL.app"
+if [ -d "$STALE_APP" ] && ! codesign --verify --deep --strict "$STALE_APP" 2>/dev/null; then
+	echo "WARNING: $STALE_APP exists with an invalid signature and will not launch."
+	echo "         Replace it with the fresh build (needs admin):"
+	echo "         sudo rm -rf \"$STALE_APP\" && sudo ditto \"$OUT_DIR/Cline RTL.app\" \"$STALE_APP\""
+fi

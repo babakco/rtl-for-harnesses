@@ -39,9 +39,11 @@ bash patch-xiaomi-mimo-rtl.sh --keep-temp   # نگه داشتن دایرکتور
 | `rtl-fa.js` | **payload اجرایی** رندرر: MutationObserver + اسکن input/focusin؛ تشخیص فارسی؛ اعمال/بازگردانی `dir` | نسخه در `var VERSION` + هدر. تغییر رفتار ⇒ نسخه بالا برود |
 | `rtl-fa.css` | استایل `.mimo-rtl-fa` / `.mimo-rtl-input` + سه `@font-face` وزیرمتن | نسخه در هدر کامنت |
 | `patch_asar.py` | وصله‌گر جراحی asar (فقط append؛ بدون unpack/repack) با `--list/--extract/--replace/--add/--hash` | مستقل از payload؛ به‌ندرت تغییر می‌کند |
-| `patch-xiaomi-mimo-rtl.sh` | **فایل اجرایی خودکار**: کل خط لولهٔ ساخت کپی RTL + راستی‌آزمایی | نسخهٔ payload را از `rtl-fa.js` می‌خواند |
+| `patch_launch.py` | ساخت `launch.cjs` وصله‌شدهٔ چیدمان runtime-seed با payload بase64 جاسازی‌شده (هوک `web-contents-created`) | لنگر anchor همین‌جاست؛ اگر اپ عوض شد اول این فایل را به‌روز کن |
+| `patch-xiaomi-mimo-rtl.sh` | **فایل اجرایی خودکار**: کل خط لولهٔ ساخت کپی RTL + راستی‌آزمایی | نسخهٔ payload را از `rtl-fa.js` می‌خواند؛ چیدمان را خودکار تشخیص می‌دهد |
 | `tests/rtl-payload.test.mjs` | ۳۴ تست رفتاری در jsdom (`npm test`) — بدون فریم‌ورک | برای رفتار جدید/رفع باگ تست اضافه کن |
-| `fonts/vazirmatn-*.woff2` | وزیرمتن regular/medium/bold (پوشش فارسی با fontTools تأیید شده) | مقصد در asar: `out/renderer/assets/` |
+| `tests/test_patch_launch.py` | تست واحد هوک launch (لنگر، round-trip payload، درون‌خطی فونت) — بدون نیاز به اپ | `python3 tests/test_patch_launch.py` |
+| `fonts/vazirmatn-*.woff2` | وزیرمتن regular/medium/bold (پوشش فارسی با fontTools تأیید شده) | مقصد در legacy: `out/renderer/assets/`؛ در runtime-seed: data-URI داخل CSS جاسازی‌شده |
 | `package.json` | `npm test` / `npm run patch`؛ نسخه در `"version"` | همراه payload بالا برود |
 | `GUIDE.md` (این فایل) | راهنمای زنده برای ایجنت بعدی | هر یافته/تغییر جدید را ثبت کن |
 
@@ -52,6 +54,20 @@ bash patch-xiaomi-mimo-rtl.sh --keep-temp   # نگه داشتن دایرکتور
 - کامپوزر: `textarea.composer-input`؛ خروجی: `p/li/h1-h6/blockquote/td/...` و `div.whitespace-pre-wrap`.
 - امضا: Developer ID شیائومی + notarized. `ElectronAsarIntegrity` در Info.plist = sha256 بایت‌های خام JSON هدر asar.
 - نام‌های محیطی آپدیتر (از `main/index.mjs`): `MIMO_MAC_AUTOUPDATE=0` و `MIMO_UPDATE_URL`.
+
+### چیدمان جدید runtime-seed (اپ 26.1106.61620 و بعد)
+
+از این نسخه، معماری کاملاً عوض شده است — تشخیص خودکار در اسکریپت انجام می‌شود:
+
+| جزء | legacy (≤26.922) | runtime-seed (≥26.1106) |
+|---|---|---|
+| `app.asar` | کل رندرر (۱۹۰۵ ورودی، ~۱۹۰MB) داخل asar | stub با فقط `launch.cjs` (بوت‌استرپ، ~۳۷۴KB) + `package.json` |
+| رندرر | `out/renderer/index.html` در asar | `renderer/static/index.html` در zip امضاشدهٔ runtime |
+| runtime واقعی | — | `runtime-res/seed/seed-runtime~*.zip` (~۲۹۲MB، ۱۸۲۸۶ فایل) + `runtime-res/runtime-manifest.*.json` با امضای Ed25519 (`mimo-runtime-k1`) + entryها: `main/index~*.mjs`، `preload/index~*.js`، `renderer/static/index.html` |
+| استخراج | — | `launch.cjs` آن را به `~/Library/Application Support/<app>/runtime-res/releases/` استخراج و قبل از import main راستی‌آزمایی می‌کند (هش هر فایل طبق manifest) |
+| پروفایل | مشترک (userData واحد) | مشترک (همان userData) — یعنی استخراج روی دیسک بین دو اپ مشترک است |
+
+**نتیجهٔ حیاتی:** دست‌کاری zip یا manifest بدون کلید خصوصی Ed25519 ممکن نیست (امضا خراب → بوت‌استرپ خطا می‌دهد)، و ویرایش فایل‌های استخراج‌شده هم‌زمان اپ اصلی را هم آلوده می‌کند (همان کش مشترک) و در راستی‌آزمایی بعدی تعمیر می‌شود. پس در این چیدمان هیچ بایت از ران‌تایم امضاشده دست نمی‌خورد؛ هوک RTL فقط در `launch.cjs` (همان چیزی که هش `ElectronAsarIntegrity` آن را پوشش می‌دهد) نصب می‌شود و در هر اجرا بعد از راستی‌آزمایی runtime، payload را روی `dom-ready` هر `webContents` تزریق می‌کند — اپ اصلی (`launch.cjs` دست‌نخورده) هرگز این هوک را ندارد.
 
 ## ۴. چرا unpack/repack کامل غیرممکن است (یافتهٔ کلیدی)
 
@@ -94,9 +110,10 @@ bash patch-xiaomi-mimo-rtl.sh --keep-temp   # نگه داشتن دایرکتور
 
 ## ۸. خط لولهٔ اسکریپت اجرایی (ترتیب مراحل)
 
-1. گاردها (python3/ditto/فایل‌ها/سینتکس JS) → ۲) بستن کپی RTL در حال اجرا (اصلیِ در حال اجرا فقط هشدار) → ۳) `rm -rf` مقصد + `ditto` تازه + `xattr -cr` → ۴) extract/fix/inject/replace/add در asar → ۵) هش جدید + Info.plist → ۶) حذف app-update.yml → ۷) codesign ad-hoc (+fallback ساده) → ۸) `lsregister -f` → ۹) **راستی‌آزمایی کامل** (امضا، نام‌ها، تطابق هش plist با فایل، حضور ۴ ورودی + ارجاع index.html + حفظ unpacked) → خروج ۱ در صورت هر خطا.
+1. گاردها (python3/ditto/فایل‌ها/سینتکس JS) → ۲) بستن کپی RTL در حال اجرا (اصلیِ در حال اجرا فقط هشدار) → ۳) `rm -rf` مقصد + `ditto` تازه + `xattr -cr` → ۴) **تشخیص چیدمان** (legacy در برابر runtime-seed) → ۵) وصلهٔ asar (مسیر legacy: extract/fix/inject/replace/add؛ مسیر runtime-seed: `patch_launch.py` یعنی extract `launch.cjs` + نصب هوک + `node --check` + replace) → ۶) هش جدید + Info.plist → ۷) حذف app-update.yml → ۸) codesign ad-hoc (+fallback ساده) → ۹) `lsregister -f` → ۱۰) **راستی‌آزمایی کامل** (امضا، نام‌ها، تطابق هش plist با فایل، legacy: حضور ۴ ورودی + ارجاع index.html؛ runtime-seed: نشان‌دار `mimo-rtl launch patch` + حفظ import اصلی + `node --check` + امضای Ed25519 manifest دست‌نخورده) → خروج ۱ در صورت هر خطا.
 - نکتهٔ `plutil`: کلید `Resources/app.asar` شامل `/` است و `-extract` آن را مسیر می‌فهمد — خواندن هش plist با پایتون انجام می‌شود.
 - نکتهٔ `--extract`: فرم `ASAR_PATH=OUT_FILE` است (نه دو آرگومان جدا) چون argparse با positional تداخل داشت.
+- نکتهٔ runtime-seed: هوک داخل `launch.cjs` **قبل** از `await import(main entry)` نصب می‌شود، پس همهٔ `import { BrowserWindow } from "electron"`های main (چه static چه dynamic) همین ماژول وصله‌شده را می‌بینند؛ تزریق روی رویداد رسمی `app.on("web-contents-created")` + `dom-ready` انجام می‌شود و هر خطا درون try/catch قورت داده می‌شود تا استارتاپ هرگز نشکند.
 
 - **بدون Monaco** در باندل (۰ رخداد) — فقط composer و خروجی مارک‌داون مهم‌اند.
 
@@ -127,6 +144,7 @@ bash patch-xiaomi-mimo-rtl.sh --keep-temp   # نگه داشتن دایرکتور
 | `missing local file: index.patched.html` | اجرای موازی دو دستور وابسته در یک batch | دستورات وابسته را ترتیبی اجرا کن |
 | `pkill` پروسس اصلی را نمی‌کشد | در macOS خط فرمان فقط `Xiaomi MiMo AI` دیده می‌شود | `pkill -9 -f 'Xiaomi MiMo'` یا kill با PID |
 | اجرای دوم با فلگ جدید، فلگ را نمی‌گیرد | single-instance به نمونهٔ قبلی forward می‌کند | اول همهٔ نمونه‌ها را بکش، بعد با فلگ بالا بیاور |
+| `out/renderer/index.html: not a file entry` هنگام ساخت | اپ به چیدمان runtime-seed رفته (رندرر دیگر در asar نیست) — اسکریپت باید `launch.cjs` را پیدا کند | اگر `launch.cjs` هم نبود، اپ رسماً چیدمانش را عوض کرده؛ `patch_launch.py` را بازبینی کن |
 | تست jsdom ناپایدار/قرمز | settle کوتاه‌تر از sweep (۶۰ms) | ‏`settle ≥ 120ms`‏، بوت اولیه ‏`150ms`‏ |
 | ابزار ویرایش «text not found» روی خطوط shell با `$`/escape | نرمال‌سازی escapeها توسط ابزار | ویرایش آن خط با اسکریپت پایتون (خواندن/جایگزینی سطری) |
 
@@ -143,6 +161,7 @@ bash patch-xiaomi-mimo-rtl.sh --keep-temp   # نگه داشتن دایرکتور
 |---|---|---|
 | v1.0.0 | ۲۰۲۶-۰۹-۲۲ | انتشار اول: RTL + وزیرمتن برای بلاک دارای فارسی (حتی با شروع لاتین)؛ کد/ترمینال/ریاضی LTR؛ وصله‌گر append-only؛ خاموش‌کردن آپدیتر کپی؛ امضای ad-hoc. (زمان‌بندی rAF — بعداً معلوم شد در پنجرهٔ hidden کار نمی‌کند) |
 | v1.1.0 | ۲۰۲۶-۰۹-۲۲ | رفع باگ زمان‌بندی: sweep با تایمر ۶۰ms به‌جای rAF (کشف با تست زندهٔ CDP در حالت hidden)؛ افزودن `.hljs/.shiki/.prismjs/.code-block/.codeblock` به SKIP_SELECTOR؛ نسخهٔ payload در `--status` و بنر پایانی؛ ۵ تست جدید skip؛ مجموع ۳۴ تست سبز؛ تست زندهٔ CDP کامل سبز |
+| — (مسیر تحویل) | ۲۰۲۶-۱۱-۰۹ | پشتیبانی از چیدمان runtime-seed در اپ 26.1106.61620+: تشخیص خودکار چیدمان؛ نصب هوک RTL در `launch.cjs` via `patch_launch.py` (تزریق payload روی `dom-ready` با `insertCSS`/`executeJavaScript`) بدون دست‌کاری ران‌تایم امضاشده و بدون آلودگی اپ اصلی؛ تست واحد `tests/test_patch_launch.py`؛ payload همچنان v1.1.0 (رفتار یکسان)؛ بیلد + verify روی 26.1106.61620 سبز و استارتاپ اپ با هوک تأیید شد |
 
 ## ۱۴. دستورهای مرجع (کپی‌پیست)
 

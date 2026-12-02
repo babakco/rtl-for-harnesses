@@ -11,6 +11,7 @@ const METHODS = new Set([
   "electron-asar-surgical",
   "electron-asar-framework",
   "electron-unpacked",
+  "electron-source",
   "tauri-source",
   "native-source-rust",
   "webkit-dylib",

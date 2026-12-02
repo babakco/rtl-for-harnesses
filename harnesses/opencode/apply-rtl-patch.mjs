@@ -284,7 +284,17 @@ function applyRtl2Identity(plist) {
   let next = setPlistString(plist, "CFBundleIdentifier", RTL2_BUNDLE_ID)
   next = setPlistString(next, "CFBundleName", RTL2_NAME)
   next = setPlistString(next, "CFBundleDisplayName", RTL2_NAME)
+  next = removePlistKey(next, "CFBundleIconName")
   return next
+}
+
+function removePlistKey(plist, key) {
+  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const pattern = new RegExp(`\\s*<key>${escapedKey}</key>\\s*<string>[^<]*</string>`, "g")
+  const matches = [...plist.matchAll(pattern)]
+  if (matches.length > 1) throw new Error(`Expected at most one ${key} in Info.plist`)
+  if (matches.length === 0) return plist
+  return plist.replace(pattern, "")
 }
 
 function setPlistString(plist, key, value) {
@@ -352,6 +362,7 @@ function verifyVariantPlist(plist, version, bundleId, integrityHash, variant) {
   if (variant === "rtl2") {
     if (readPlistString(plist, "CFBundleName") !== RTL2_NAME) throw new Error("Info.plist RTL-2 name mismatch")
     if (readPlistString(plist, "CFBundleDisplayName") !== RTL2_NAME) throw new Error("Info.plist RTL-2 display name mismatch")
+    if (plist.includes("<key>CFBundleIconName</key>")) throw new Error("Info.plist RTL-2 icon catalog key still present")
   }
 }
 
@@ -706,6 +717,10 @@ function cssBlockIncludes(css, selector, text) {
   return css.slice(start, close).includes(text)
 }
 
+function cssAnyBlockIncludes(css, selectors, text) {
+  return selectors.some((selector) => cssBlockIncludes(css, selector, text))
+}
+
 function assertPatchedV2(assets, mainJs, css) {
   const { allJs } = readAllChunks(assets)
   const checks = [
@@ -722,19 +737,34 @@ function assertPatchedV2(assets, mainJs, css) {
     ["v2 message runtime", mainJs.includes("MESSAGE_RTL")],
     [
       "v2 user alignment",
-      css.includes(
-        "[data-component=user-message] [data-slot=user-message-text]{white-space:pre-wrap;word-break:break-word;background:var(--v2-background-bg-layer-02);unicode-bidi:normal;text-align:start;",
-      ),
+      cssBlockIncludes(css, "[data-component=user-message] [data-slot=user-message-text]", "unicode-bidi:normal;") &&
+        cssBlockIncludes(css, "[data-component=user-message] [data-slot=user-message-text]", "text-align:start;"),
     ],
     ["v2 dock runtime", mainJs.includes("DOCK_TEXT_RTL") && mainJs.includes("applyDockTextDirections")],
     ["v2 dock observer", mainJs.includes("dockTextDirectionObserver")],
     [
       "v2 question text",
-      cssBlockIncludes(css, "[data-component=dock-prompt][data-kind=question] [data-slot=question-text]", "text-align:start;"),
+      cssAnyBlockIncludes(
+        css,
+        [
+          "[data-component=dock-prompt][data-kind=question]:not([data-variant=experimental]) [data-slot=question-text]",
+          "[data-component=dock-prompt][data-kind=question][data-variant=experimental] [data-slot=question-text]",
+          "[data-component=dock-prompt][data-kind=question] [data-slot=question-text]",
+        ],
+        "text-align:start;",
+      ),
     ],
     [
       "v2 question option",
-      cssBlockIncludes(css, "[data-component=dock-prompt][data-kind=question] [data-slot=question-option]", "text-align:start;"),
+      cssAnyBlockIncludes(
+        css,
+        [
+          "[data-component=dock-prompt][data-kind=question]:not([data-variant=experimental]) [data-slot=question-option]",
+          "[data-component=dock-prompt][data-kind=question][data-variant=experimental] [data-slot=question-option]",
+          "[data-component=dock-prompt][data-kind=question] [data-slot=question-option]",
+        ],
+        "text-align:start;",
+      ),
     ],
     [
       "v2 answer text",
@@ -745,6 +775,10 @@ function assertPatchedV2(assets, mainJs, css) {
       ),
     ],
     ["v2 textarea pin", css.includes('textarea[data-slot="question-custom-input"]{text-align:start}')],
+    [
+      "v2 custom field pin",
+      css.includes(".question-custom-field [data-slot=text-input-v2-input]{unicode-bidi:normal!important;text-align:start}"),
+    ],
     [
       "v2 todo content",
       cssBlockIncludes(css, "[data-component=todos] [data-slot=message-part-todo-content]", "text-align:start;"),
@@ -776,10 +810,15 @@ function assertPatchedV2(assets, mainJs, css) {
     ["v2 dir attribute observer", mainJs.includes('attributeFilter:["dir"]')],
     ["v2 composer plaintext reset", mainJs.includes('unicodeBidi==="plaintext"')],
     ["v2 composer bidi pin", css.includes("[data-component=composer-editor],[data-component=prompt-input]{unicode-bidi:normal!important}")],
-    ["v2 runtime v6 marker", mainJs.includes("V2_RTL_RUNTIME v6")],
+    ["v2 runtime v8 marker", mainJs.includes("V2_RTL_RUNTIME v8")],
     ["v2 dock textarea bidi pin", css.includes('textarea[data-slot="question-custom-input"]{unicode-bidi:normal!important}')],
     ["v2 dock option auto children", mainJs.includes('"[data-slot=question-option]"))e.querySelectorAll')],
     ["v2 pierre line direction", mainJs.includes('line.style.direction="rtl"')],
+    ["v2 user-message fold bidi pin", css.includes("[data-component=user-message] [data-slot=user-message-fold]>div{unicode-bidi:normal!important}")],
+    ["v2 line-comment bidi pin", css.includes('textarea[data-slot="line-comment-v2-textarea"],textarea[data-slot="line-comment-textarea"]{unicode-bidi:normal!important}')],
+    ["v2 line-comment textarea runtime", mainJs.includes("line-comment-v2-textarea")],
+    ["v2 page-text bidi pin", css.includes("[data-page-text]{unicode-bidi:normal!important}")],
+    ["v2 page-text direction", mainJs.includes("[data-page-text]")],
   ]
   const missing = checks.filter(([, present]) => !present).map(([label]) => label)
   if (missing.length > 0) throw new Error(`Patch verification failed: ${missing.join(", ")}`)

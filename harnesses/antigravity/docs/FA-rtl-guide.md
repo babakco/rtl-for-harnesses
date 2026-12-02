@@ -1,7 +1,9 @@
 # راهنمای نسخه RTL فارسی Antigravity
 
 این راهنما تمام دانش به‌دست‌آمده از بررسی برنامه و ساخت پچ RTL را یکجا جمع می‌کند.
-نسخه هدف: `Antigravity.app` نسخه `2.22.0` در پوشه `/Applications`.
+نسخه هدف: `Antigravity.app` نسخه `2.32.1` در پوشه `/Applications` (یافته‌های
+داخلی این سند ابتدا روی `2.22.0` به‌دست آمده و ساختار `preload.js` تا `2.32.1`
+بدون تغییر مانده است).
 
 ## پچ چه می‌کند؟
 
@@ -10,6 +12,43 @@
    - **فونت** متن‌های فارسی به **Vazirmatn** (فونت سیستمی که خودتان نصب می‌کنید) تغییر می‌کند؛ اگر نصب نباشد، خودکار به Tahoma برمی‌گردد.
    - **هر پاراگراف یا جمله‌ای که حتی یک کاراکتر فارسی داشته باشد، کاملاً راست‌به‌چپ (RTL) نمایش داده می‌شود** — حتی اگر با کلمه انگلیسی، عدد یا علائم شروع شده باشد. متن خالص انگلیسی بدون هیچ تغییری LTR می‌ماند.
 3. این قانون همه‌جا اعمال می‌شود: گفت‌وگو با ایجنت، نمایش فایل‌ها، لیست todo و سوالات چندگزینه‌ای.
+
+## پچ منطقه (Region bypass) — از 2.32.1
+
+`language_server` یک باینری Go است که ورود و درگاه مدل‌ها را اداره می‌کند. پیش از
+ضمیمه‌کردن توکن OAuth، بولی `hasValidAuth` (بایت offset 8) را می‌خواند؛ اگر گوگل
+اکانت را برای منطقهٔ فعلی واجد شرایط نداند، توکن ضمیمه نمی‌شود و UI در
+«User location is not supported for the API use» یا «Unable to verify account
+eligibility» می‌ماند. پچ فقط همان گیت را عوض می‌کند:
+
+```text
+arm64 : 03 20 40 39  <tbz w3,#0>  ...  ->  23 00 80 52 03 20 00 39
+x86_64: 80 78 08 00 74 ?? ...           ->  c6 40 08 01 90 90
+```
+
+نکات پیاده‌سازی:
+
+- اسکن روی کل فایل (۲۰۵ مگابایت) انجام می‌شود، ولی **فقط ۸ بایت** در offset
+  یکتا تغییر می‌کند. اگر الگو صفر یا بیش از یک بار پیدا شود، اسکریپت با کد ۳
+  خارج می‌شود و چیزی نمی‌نویسد.
+- نوشتن اتمیک است (`mkstemp` + `fsync` + `os.replace`) تا اگر برنامه در حال
+  اجرا باشد فایل نصفه نماند.
+- بعد از پچ، **اول** خود `language_server` با `codesign --force --sign -`
+  (به‌همراه entitlement استخراج‌شده) دوباره امضا می‌شود و **بعد** کل باندل با
+  `codesign --force --deep --sign -`. ترتیب مهم است: `--deep` فایل‌های
+  `Contents/Resources/bin` را امضا نمی‌کند؛ اگر باینری با امضای کهنهٔ گوگل
+  بماند، macOS به‌محض اجرای صفحهٔ کدِ تغییرکرده آن را با SIGKILL می‌کشد
+  (علامت: `main.log` می‌گوید «Language server crashed: killed by signal
+  SIGKILL» و پورت LS بالا نمی‌آید). entitlement
+  `com.apple.security.cs.allow-jit` حفظ می‌شود (تست‌شده).
+- روی macOS نمی‌توان `language_server` را با اسکریپت wrapper جایگزین کرد
+  (AMFI/Gatekeeper با SIGTERM می‌کشد)؛ به همین دلیل فلگ‌های اضافی مثل
+  `--is_google_internal=true` به‌صورت پیش‌فرض تزریق نمی‌شوند. آن فلگ در
+  نسخهٔ 2.32.1 پشتیبانی می‌شود و در صورت نیاز می‌توان دستی به آرگومان‌های
+  `dist/languageServer.js` اضافه کرد، ولی رفتارش تأیید نشده است.
+- اگر شبکه به `accounts.google.com` دسترسی نداشته باشد، این پچ کافی نیست؛
+  `tools/launch-rtl.sh --proxy ...` هم `HTTPS_PROXY` و هم
+  `--proxy-server` را به Electron و فرزندانش می‌دهد.
 
 ## یافته‌های فنی (چرا پچ این‌ شکلی ساخته شد؟)
 
@@ -25,7 +64,10 @@
 
 ## چرا نسخهٔ اول کار نکرد: sandbox
 
-- نسخه هدف (`2.22.0`) از **Electron 44.3.0** استفاده می‌کند. از Electron ۲۰ به بعد، رندررها به‌صورت پیش‌فرض **sandbox** هستند و اپ هم `sandbox:false` ست نکرده است.
+- نسخهٔ بررسی اولیه (`2.22.0`) از **Electron 44.3.0** استفاده می‌کند؛ ساختار
+  `dist/preload.js` و رفتار sandbox در `2.32.1` هم تأیید شد. از Electron ۲۰ به
+  بعد، رندررها به‌صورت پیش‌فرض **sandbox** هستند و اپ هم `sandbox:false` ست
+  نکرده است.
 - در preload سندباکس‌شده، تابع `require` فقط یک polyfill محدود است (فقط ماژول‌های `electron`/`events`/`timers`/`url`). پس `require("fs")` و `require("./rtl-inject.js")` در هوک قدیمی هر دو throw می‌کردند و هوک ساکت هیچ‌کاری نمی‌کرد: نه فایل لاگ، نه RTL، نه تغییر فونت.
 - راه‌حل (نسخه ۳): هوک کاملاً **خودکفا** شد — سورس injector در زمان پچ inline می‌شود؛ بدون `require` فایل محلی، بدون `fs`، بدون `process`؛ فقط DOM و console. همه‌چیز در `try/catch` است تا preload اصلی اپ هرگز نشکند. راستی‌آزمایی اسکریپت هم همین را assert می‌کند: بعد از مارکر هیچ `require(` نیست.
 - معماری جدید: `rtl.css` داخل `rtl-inject.js` (ثابت `AG_RTL_CSS`) inline می‌شود، بعد کل injector جای `/*__AG_RTL_INJECTOR__*/` در `preload-hook.js` می‌نشیند و یک بلاک واحد به `dist/preload.js` append می‌شود. فایل‌های `dist/rtl-inject.js` و `dist/rtl.css` دیگر وجود ندارند.
@@ -69,13 +111,21 @@ tools/apply-rtl-patch.sh --source /Applications/Antigravity.app \
    tools/apply-rtl-patch.sh
    ```
    اجرای مجدد بی‌خطر است (idempotent): هوک تکراری اضافه نمی‌شود و نسخه اصلی دست نمی‌خورد.
+3. اگر آپدیت الگوی بایت `language_server` را عوض کرده باشد،
+   `tools/patch-region-bypass.py` با خطای «gate signature not found» متوقف
+   می‌شود؛ در آن صورت الگوی جدید را از پچرهای مرجع (بخش Region bypass) بگیرید.
+4. آپدیت خودکار داخل نسخهٔ RTL عمداً خاموش است؛ وگرنه `electron-updater`
+   نسخهٔ رسمی را دانلود و هنگام خروج نصب می‌کرد و هر دو پچ را پاک می‌کرد.
 
 ## عیب‌یابی
 
 | علامت | علت محتمل | راه‌حل |
 |---|---|---|
 | مک می‌گوید برنامه «damaged» است یا باز نمی‌شود | Gatekeeper به امضای ad-hoc اعتماد نکرده | `xattr -dr com.apple.quarantine "/Applications/Antigravity RTL.app"` (اسکریپت خودش این را انجام می‌دهد؛ اگر لازم شد دستی تکرار کنید) |
-| با دابل‌کلیک هیچ اتفاقی نمی‌افتد | امضا خراب شده | خروجی اسکریپت را ببینید؛ مرحله `[5/7]` و `[6/7]` باید موفق باشند. دوباره اجرا کنید |
+| با دابل‌کلیک هیچ اتفاقی نمی‌افتد | امضا خراب شده | خروجی اسکریپت را ببینید؛ مرحله `[7/8]` و `[8/8]` باید موفق باشند. دوباره اجرا کنید |
+| `main.log` می‌گوید «Language server crashed: killed by signal SIGKILL» و صفحه سفید است | `language_server` پچ شده ولی امضای کهنهٔ گوگل روی آن مانده؛ macOS هنگام اجرای صفحهٔ تغییرکرده آن را می‌کشد | build را دوباره اجرا کنید؛ اسکریپت حالا اول خود باینری را ad-hoc امضا می‌کند و بعد باندل را. بررسی: `codesign -dv --verbose=2 "/Applications/Antigravity RTL.app/Contents/Resources/bin/language_server" 2>&1 \| grep Signature` باید `adhoc` بدهد |
+| «User location is not supported» یا «Unable to verify account eligibility» | پچ منطقه اعمال نشده یا نسخهٔ اصلی آپدیت شده | `python3 tools/patch-region-bypass.py --app "/Applications/Antigravity RTL.app" --check` و در صورت نیاز build دوباره |
+| ورود انجام می‌شود ولی درخواست‌ها به گوگل نمی‌رسند | شبکه به `accounts.google.com` / `*.googleapis.com` دسترسی ندارد | `bash tools/launch-rtl.sh --proxy socks5://127.0.0.1:10808` |
 | فارسی‌ها Tahoma هستند نه Vazirmatn | فونت در سیستم نصب نیست | بخش پیش‌نیازها را انجام دهید و برنامه را کامل ببندید و دوباره باز کنید |
 | یک ناحیه خاص هنوز LTR است | احتمالاً داخل `<webview>` مهمان است | محدودیت شناخته‌شده (بالا)؛ گزارش دهید تا پوشش webview اضافه شود |
 | کندی محسوس در چت‌های خیلی طولانی | اسکن DOM | ناظر throttle شده است؛ اگر ادامه داشت گزارش دهید |
@@ -98,16 +148,38 @@ tools/apply-rtl-patch.sh --source /Applications/Antigravity.app \
 4. نمایش فایل با کامنت فارسی → RTL؛ بلاک کد بدون فارسی → LTR.
 5. اجرای مجدد اسکریپت → نسخه RTL سالم بازسازی می‌شود (idempotent).
 
+## وضعیت تأیید 2.32.1 (۲۰۲۶-۱۱-۱۷)
+
+| مورد | نتیجه |
+|---|---|
+| build | `./rtl-harness build antigravity --yes` — pass (۸ مرحله) |
+| خروجی | `/Applications/Antigravity RTL.app` نسخهٔ `2.32.1` |
+| bundle id | `com.google.antigravity.rtl` |
+| hook RTL | یک مارکر در `dist/preload.js`؛ `[rtl] boot ok flipped=0` در کنسول رندرر |
+| پچ منطقه | `hasValidAuth=true` (arm64، offset `0x25d2cd0`) |
+| امضای باینری | ad-hoc با entitlement `com.apple.security.cs.allow-jit` |
+| `./rtl-harness verify antigravity` | `codesign: ok`، `verify: ok` |
+| اجرای واقعی | `language_server` زنده، `get_auth_status valid=true`، `Auth succeeded`، بدون `SIGKILL` |
+| آپدیت خودکار | خاموش در `dist/updater.js` (no-op شدن `startAutoUpdateChecks` و `checkForUpdates`) |
+| برنامهٔ اصلی | دست‌نخورده؛ امضای Google LLC و `codesign --verify` سالم |
+
+محدودیت: ورود با یک اکانت کاملاً جدید تست نشده؛ شواهد از نشست موجود روی همین
+میزبان است. اگر شبکه به گوگل دسترسی نداشته باشد، پچ باینری کافی نیست و باید
+از `tools/launch-rtl.sh --proxy ...` استفاده شود.
+
 ## ساختار این ریپو
 
 ```
-tools/apply-rtl-patch.sh   # اسکریپت کپی + پچ + امضا (re-runnable)
-assets/preload-hook.js     # قالب هوک خودکفا با توکن /*__AG_RTL_INJECTOR__*/ (تست: tests/preload-hook.test.mjs)
-assets/rtl-inject.js       # آشکارساز فارسی + MutationObserver + شنونده input (تست: tests/rtl-inject.test.mjs)
-assets/rtl.css             # استایل اسکوپ‌شده Vazirmatn (تست: tests/rtl-css.test.mjs)
-tests/e2e-rtl-patch.sh     # تست سرتاسری روی باندل تقلبی (به /Applications دست نمی‌زند)
-tests/cli-exit-codes.sh    # قرارداد کدهای خروجی اسکریپت
-docs/FA-rtl-guide.md       # همین راهنما
+tools/apply-rtl-patch.sh    # اسکریپت کپی + پچ RTL + پچ منطقه + امضا (re-runnable)
+tools/patch-region-bypass.py # پچ hasValidAuth روی language_server (check/patch)
+tools/launch-rtl.sh         # اجرای RTL با پروکسی محلی (بدون TUN)
+assets/preload-hook.js      # قالب هوک خودکفا با توکن /*__AG_RTL_INJECTOR__*/ (تست: tests/preload-hook.test.mjs)
+assets/rtl-inject.js        # آشکارساز فارسی + MutationObserver + شنونده input (تست: tests/rtl-inject.test.mjs)
+assets/rtl.css              # استایل اسکوپ‌شده Vazirmatn (تست: tests/rtl-css.test.mjs)
+tests/region-bypass.test.mjs # تست پچ باینری روی باندل تقلبی
+tests/e2e-rtl-patch.sh      # تست سرتاسری روی باندل تقلبی (به /Applications دست نمی‌زند)
+tests/cli-exit-codes.sh     # قرارداد کدهای خروجی اسکریپت
+docs/FA-rtl-guide.md        # همین راهنما
 ```
 
 نکته معماری (v3): در asar نهایی فقط `dist/preload.js` پچ می‌شود (بلاک inline)؛ `dist/rtl-inject.js` و `dist/rtl.css` جداگانه وجود ندارند.

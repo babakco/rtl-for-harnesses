@@ -122,6 +122,13 @@ quit_claude() {
         step "Quitting Claude-RTL.app..."
         pkill -f "$RTL_APP_DEST/Contents/MacOS/Claude" 2>/dev/null || true
         sleep 2
+        if pgrep -f "$RTL_APP_DEST/Contents/MacOS/Claude$" &>/dev/null; then
+            # A modal alert can make the app ignore SIGTERM; force it so the
+            # stale copy can be replaced.
+            warn "Claude-RTL.app ignored the normal quit request; forcing it to exit."
+            pkill -9 -f "$RTL_APP_DEST/Contents/MacOS/Claude" 2>/dev/null || true
+            sleep 1
+        fi
         pgrep -f "$RTL_APP_DEST/Contents/MacOS/Claude$" &>/dev/null && die "Claude-RTL.app is still running; refusing to replace it."
     fi
 }
@@ -146,9 +153,15 @@ make_rtl_app() {
     log "Source original: $APP (version $src_ver)"
 
     # Remove a stale RTL copy, then copy the CURRENT (original) app fresh.
+    #
+    # Use ditto --noextattr, NOT cp -R: on macOS 27 the original app carries a
+    # protected com.apple.macl xattr (App Management). cp -R copies that xattr
+    # onto the RTL copy, after which the copy is read-only for this process and
+    # repacking app.asar fails with "Operation not permitted". Stripping
+    # extended attributes keeps the copy modifiable.
     rm -rf "$RTL_APP_DEST"
     step "Copying original Claude.app -> $RTL_APP_DEST ..."
-    cp -R "$APP" "$RTL_APP_DEST"
+    ditto --noextattr "$APP" "$RTL_APP_DEST"
     success "Copied."
 
     dest_ver=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$RTL_APP_DEST/Contents/Info.plist" 2>/dev/null || echo "unknown")

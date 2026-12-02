@@ -3,7 +3,7 @@
 پچ‌های راست‌چین فارسی، فونت وزیرمتن و ابزارهای ساخت/تأیید/بازگردانی برای
 هارنس‌های کدنویسی macOS — یک‌جا، قابل تکرار و با حالت پیش‌فرض ایمن.
 
-این مخزن ۱۵ پروژهٔ جداگانه را در یک ساختار یکسان جمع می‌کند، بدون اینکه منطق
+این مخزن ۲۳ پروژهٔ جداگانه را در یک ساختار یکسان جمع می‌کند، بدون اینکه منطق
 آزموده‌شدهٔ هیچ‌کدام را بازنویسی کند. هر هارنس پوشهٔ مستقل خودش را دارد و یک
 CLI بدون وابستگی، ساخت و تأیید را هماهنگ می‌کند.
 
@@ -46,10 +46,21 @@ CLI بدون وابستگی، ساخت و تأیید را هماهنگ می‌ک
 | [GitHub Copilot](harnesses/github-copilot/README.md) | `github-copilot` | `/Applications/GitHub Copilot.app` | `/Applications/GitHub Copilot.app` | `webkit-dylib` | مشترک |
 | [Claude Desktop](harnesses/claude-desktop/README.md) | `claude-desktop` | `/Applications/Claude.app` | `$HOME/Applications/Claude-RTL.app` | `electron-asar` | مشترک |
 | [Cursor](harnesses/cursor/README.md) | `cursor` | `/Applications/Cursor.app` | `/Applications/Cursor-RTL.app` | `electron-unpacked` | مشترک |
+| [AutoClaw](harnesses/autoclaw/README.md) | `autoclaw` | `/Applications/AutoClaw2.app` | `/Applications/AutoClaw-RTL.app` | `electron-unpacked` | مشترک |
+| [AWS Quick](harnesses/aws-quick/README.md) | `aws-quick` | `/Applications/Amazon Quick.app` | `/Applications/AWS Quick-RTL.app` | `electron-asar` | مشترک |
+| [Command Code](harnesses/command-code/README.md) | `command-code` | `/Applications/Command Code.app` | `/Applications/Command Code-RTL.app` | `electron-unpacked` | جدا |
+| [DeepAI Code](harnesses/deepai-code/README.md) | `deepai-code` | `/Applications/DeepAI Code.app` | `/Applications/DeepAI Code RTL.app` | `electron-asar` | مشترک |
+| [Hermes](harnesses/hermes/README.md) | `hermes` | `/Applications/Hermes.app` | `/Applications/Hermes-RTL.app` | `electron-source` | مشترک |
+| [Perch Terminal](harnesses/perch-terminal/README.md) | `perch-terminal` | `/Applications/Perch Terminal.app` | `/Applications/Perch Terminal RTL.app` | `electron-asar` | مشترک |
+| [QwenWork](harnesses/qwenwork/README.md) | `qwenwork` | `/Applications/QwenWork.app` | `/Applications/QwenWork-RTL.app` | `electron-asar-surgical` | مشترک |
 
 نسخه‌های مستند و آخرین تأیید در `manifest.json` و README هر هارنس ثبت شده‌اند.
 نسخهٔ نصب‌شدهٔ شما ممکن است جدیدتر باشد؛ `./rtl-harness detect` این اختلاف را
 نشان می‌دهد.
+
+هارنس **Antigravity** علاوه بر RTL، پچ رفع محدودیت مکان/اهلیت
+(`hasValidAuth=true` روی `language_server`) و لانچر پروکسی اختیاری هم دارد؛
+جزئیات و هشدارها در [README آن](harnesses/antigravity/README.md) است.
 
 ## پیش‌نیازها
 

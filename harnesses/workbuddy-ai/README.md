@@ -74,6 +74,7 @@ bundle ID نسخهٔ RTL با نسخهٔ اصلی یکسان است و فقط di
 ## فایل‌ها
 
 - `patch-workbuddy-rtl.sh` — نقطهٔ ورود
+- `package.json` — تثبیت حالت CommonJS برای `inject-asar.js` (مستقل از `package.json` ریشهٔ مخزن)
 - `docs/reference.fa.md` — مستندات اصلی (پاکسازی‌شده)
 - `README.md` — همین راهنما
 

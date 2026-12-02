@@ -10,7 +10,11 @@ export const STRIP_KEYS = new Set([
   // binary that keeps it ("Adhoc signed app with restricted entitlements
   // detected ... The file is adhoc signed but contains restricted
   // entitlements", silent SIGKILL/exit 137 with zero output).
-  'com.apple.developer.usernotifications.communication'
+  'com.apple.developer.usernotifications.communication',
+  // 26.1111.71025 added this one; it is provisioned via embedded.provisionprofile
+  // ("com.apple.developer.associated-domains" => "*"), so an ad-hoc signature
+  // cannot satisfy it and amfid kills the app with the same silent SIGKILL.
+  'com.apple.developer.associated-domains'
 ]);
 
 const DISABLE_LIBRARY_VALIDATION_KEY = 'com.apple.security.cs.disable-library-validation';

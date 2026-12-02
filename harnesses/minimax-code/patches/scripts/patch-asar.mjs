@@ -178,7 +178,7 @@ function readVersion(appPath) {
 function readPreloadHook() {
   const p = path.join(PATCH_ROOT, "rtl-preload.cjs");
   if (!fs.existsSync(p)) {
-    die(`فایل پچ پیدا نشد: ${p}\n(ابتدا build-preload.cjs.js را اجرا کنید)`);
+    die(`فایل پچ پیدا نشد: ${p}\n(ابتدا build-preload.cjs را اجرا کنید)`);
   }
   return fs.readFileSync(p, "utf8");
 }

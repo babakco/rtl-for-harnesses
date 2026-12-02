@@ -2,10 +2,16 @@
 # apply-rtl-patch.sh — build "Antigravity RTL.app" from the original app.
 #
 #   tools/apply-rtl-patch.sh [--source APP] [--target APP] [--no-launch]
+#                            [--no-region-bypass]
 #
 # Re-runnable: re-running replaces the previous patch, never duplicates it.
 # The source app is NEVER modified; everything happens on the target copy.
 # Re-run after every Antigravity update (update the original first).
+#
+# The region bypass rewrites one machine-code gate in the copied
+# Contents/Resources/bin/language_server so the OAuth token is attached even when
+# Google marks the account's location as unsupported. It is on by default and
+# never touches the original app; --no-region-bypass builds a pure RTL copy.
 #
 # Exit codes: 0 ok | 2 usage/source error | 3 tooling error | 4 patch/verify error
 set -euo pipefail
@@ -14,15 +20,18 @@ MARKER="ANTIGRAVITY_RTL_HOOK"
 SOURCE="/Applications/Antigravity.app"
 TARGET="/Applications/Antigravity RTL.app"
 LAUNCH=1
+REGION_BYPASS=1
 
 usage() {
   cat <<'EOF'
 Usage: apply-rtl-patch.sh [--source APP] [--target APP] [--no-launch]
+                          [--no-region-bypass]
 
-  --source APP   Original Antigravity.app (default: /Applications/Antigravity.app)
-  --target APP   RTL copy to (re)build   (default: /Applications/Antigravity RTL.app)
-  --no-launch    Do not open the patched app when done
-  -h, --help     Show this help
+  --source APP        Original Antigravity.app (default: /Applications/Antigravity.app)
+  --target APP        RTL copy to (re)build   (default: /Applications/Antigravity RTL.app)
+  --no-launch         Do not open the patched app when done
+  --no-region-bypass  Keep language_server pristine (no location/eligibility bypass)
+  -h, --help          Show this help
 
 Exit codes: 0 ok | 2 usage/source error | 3 tooling error | 4 patch/verify error
 EOF
@@ -37,6 +46,7 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || { echo "error: --target needs a value" >&2; exit 2; }
       TARGET="$2"; shift 2 ;;
     --no-launch) LAUNCH=0; shift ;;
+    --no-region-bypass) REGION_BYPASS=0; shift ;;
     -h | --help) usage; exit 0 ;;
     *) echo "error: unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -96,7 +106,7 @@ if src.startswith(tgt.rstrip("/") + "/"):
     bad("source is inside target")
 PYEOF
 
-echo "[1/7] Copying source -> target ..."
+echo "[1/8] Copying source -> target ..."
 rsync -a --delete "$SOURCE/" "$TARGET/" || exit 4
 /usr/bin/xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null || true
 
@@ -110,7 +120,7 @@ rsync -a --delete "$SOURCE/" "$TARGET/" || exit 4
 # (<Name> Helper*.app), so helper dirs + executables must be renamed to
 # match — otherwise the app dies at startup with "Unable to find helper app".
 # Bundle ids are re-prefixed too (electron-builder convention).
-echo "[1/7] Renaming bundle identity ..."
+echo "[2/8] Renaming bundle identity ..."
 python3 - "$SOURCE" "$TARGET" <<'PYEOF' || exit 4
 import os
 import plistlib
@@ -194,14 +204,15 @@ PYEOF
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-echo "[2/7] Extracting app.asar ..."
+echo "[3/8] Extracting app.asar ..."
 npx --yes asar extract "$TGT_ASAR" "$WORK/app" >/dev/null || exit 4
 
-echo "[3/7] Composing self-contained preload hook (sandbox-safe inline) ..."
+echo "[4/8] Composing self-contained preload hook (sandbox-safe inline) ..."
 export AG_ASSETS="$ASSETS" AG_WORK="$WORK/app"
 python3 - <<'PYEOF' || exit 4
 import json
 import os
+import re
 
 assets = os.environ["AG_ASSETS"]
 work = os.environ["AG_WORK"]
@@ -242,15 +253,71 @@ if not composed.endswith("\n"):
 with open(preload, "w", encoding="utf-8") as f:
     f.write(content + composed)
 print("self-contained preload hook ready")
+
+# Freeze the upstream auto-updater in the copy. Left alone, electron-updater
+# downloads the stock Google build and installs it on quit, which replaces this
+# bundle and silently wipes both the RTL hook and the region patch.
+updater = os.path.join(dist, "updater.js")
+if os.path.isfile(updater):
+    with open(updater, encoding="utf-8") as f:
+        updater_src = f.read()
+    frozen, n1 = re.subn(
+        r"function startAutoUpdateChecks\(\) \{\n",
+        "function startAutoUpdateChecks() {\n"
+        "    console.log('[AutoUpdater] Disabled by Antigravity RTL harness');\n"
+        "    return;\n",
+        updater_src,
+        count=1,
+    )
+    frozen, n2 = re.subn(
+        r"function checkForUpdates\(isManual = false\) \{\n",
+        "function checkForUpdates(isManual = false) {\n"
+        "    console.log('[AutoUpdater] Disabled by Antigravity RTL harness');\n"
+        "    return;\n",
+        frozen,
+        count=1,
+    )
+    if n1 == 1 and n2 == 1:
+        with open(updater, "w", encoding="utf-8") as f:
+            f.write(frozen)
+        print("auto-update frozen in the copy")
+    else:
+        print("warning: could not freeze auto-update (updater.js layout changed)")
+else:
+    print("warning: dist/updater.js missing; auto-update not frozen")
 PYEOF
 
-echo "[4/7] Re-packing app.asar ..."
+if ! grep -q "Disabled by Antigravity RTL harness" "$WORK/app/dist/updater.js" 2>/dev/null; then
+  echo "warning: removing app-update.yml from the copy so the stock updater cannot replace it" >&2
+  rm -f "$TARGET/Contents/Resources/app-update.yml"
+fi
+
+echo "[5/8] Re-packing app.asar ..."
 npx --yes asar pack "$WORK/app" "$TGT_ASAR" >/dev/null || exit 4
 
-echo "[5/7] Re-signing (ad-hoc) ..."
+if [ "$REGION_BYPASS" = "1" ]; then
+  echo "[6/8] Applying region/eligibility bypass to language_server ..."
+  python3 "$SCRIPT_DIR/patch-region-bypass.py" --app "$TARGET" || exit 4
+  # codesign --deep does NOT sign executables under Contents/Resources/bin, so the
+  # patched binary keeps Google's now-stale signature and macOS SIGKILLs it the
+  # moment the modified code page is executed. Re-sign it explicitly first, then
+  # let the bundle signature seal the new hash.
+  LS_BIN="$TARGET/Contents/Resources/bin/language_server"
+  LS_ENT="$WORK/language_server-entitlements.plist"
+  codesign -d --entitlements :- "$LS_BIN" 2>/dev/null >"$LS_ENT" || true
+  if [ -s "$LS_ENT" ]; then
+    codesign --force --sign - --entitlements "$LS_ENT" "$LS_BIN" || exit 4
+  else
+    codesign --force --sign - "$LS_BIN" || exit 4
+  fi
+else
+  echo "[6/8] Region bypass disabled (--no-region-bypass)"
+fi
+
+echo "[7/8] Re-signing (ad-hoc) ..."
 codesign --force --deep --sign - "$TARGET" || exit 4
 
-echo "[6/7] Verifying ..."
+echo "[8/8] Verifying ..."
 VERIFY_DIR="$(mktemp -d)"
 npx --yes asar extract "$TGT_ASAR" "$VERIFY_DIR" >/dev/null || exit 4
 count="$(grep -c "$MARKER" "$VERIFY_DIR/dist/preload.js" || true)"
@@ -284,13 +351,31 @@ after = s[idx:]
 assert "require(" not in after, "composed section after marker must not contain require("
 print("verify: composed hook is sandbox-safe (no require() after marker)")
 PYEOF
+grep -q "Disabled by Antigravity RTL harness" "$VERIFY_DIR/dist/updater.js" 2>/dev/null ||
+  echo "warning: auto-update freeze marker missing in updater.js (app-update.yml fallback may apply)" >&2
 rm -rf "$VERIFY_DIR"
 codesign --verify "$TARGET" || {
   echo "error: codesign verify failed" >&2
   exit 4
 }
 
-echo "[7/7] Done: $TARGET"
+if [ "$REGION_BYPASS" = "1" ]; then
+  python3 "$SCRIPT_DIR/patch-region-bypass.py" --app "$TARGET" --check --quiet || {
+    echo "error: region bypass is not applied to the built copy" >&2
+    exit 4
+  }
+  LS_SIG="$(codesign -dv --verbose=2 "$TARGET/Contents/Resources/bin/language_server" 2>&1 || true)"
+  case "$LS_SIG" in
+    *"Signature=adhoc"*) : ;;
+    *)
+      echo "error: language_server still carries a stale signature; macOS will SIGKILL it" >&2
+      exit 4
+      ;;
+  esac
+  echo "verify: region bypass applied and language_server re-signed ad-hoc"
+fi
+
+echo "[8/8] Done: $TARGET"
 if [ "$LAUNCH" = "1" ]; then
   open "$TARGET" || echo "warning: patch succeeded but 'open' failed — launch manually" >&2
 fi

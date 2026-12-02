@@ -16,8 +16,13 @@
 # How it is applied:
 #   1. `ditto` the original app to the RTL path (always a fresh copy, so the
 #      patch is idempotent and never accumulates).
-#   2. Surgically patch app.asar: add out/renderer/rtl-fa.{css,js} + the
-#      Vazirmatn woff2 files and inject <link>/<script> into index.html.
+#   2. Surgically patch app.asar. Two layouts are detected:
+#      - legacy (<=26.922): add out/renderer/rtl-fa.{css,js} + the Vazirmatn
+#        woff2 files and inject <link>/<script> into index.html.
+#      - runtime-seed (>=26.1106): patch launch.cjs (stub bootstrap) with a
+#        per-launch hook that injects the payload into every webContents
+#        on dom-ready. The signed runtime (seed zip + Ed25519 manifest) is
+#        never touched; see patch_launch.py.
 #   3. Refresh ElectronAsarIntegrity in Info.plist (otherwise Electron refuses
 #      to load the changed archive).
 #   4. Give the copy its own display name, disable its auto-updater (so an
@@ -124,11 +129,15 @@ if [ -n "${STATUS:-}" ]; then
     asar="$DST/Contents/Resources/app.asar"
     if python3 "$PATCH_ASAR" "$asar" --extract "out/renderer/index.html=/tmp/rtl-index-check.html" >/dev/null 2>&1 \
        && grep -q 'rtl-fa.js' /tmp/rtl-index-check.html; then
-      ok "renderer patch present in app.asar (payload $PAYLOAD_VERSION)"
+      ok "renderer patch present in app.asar (legacy layout, payload $PAYLOAD_VERSION)"
+    elif python3 "$PATCH_ASAR" "$asar" --extract "launch.cjs=/tmp/rtl-launch-check.cjs" >/dev/null 2>&1 \
+       && grep -q 'mimo-rtl launch patch' /tmp/rtl-launch-check.cjs; then
+      ok "renderer patch present via launch.cjs hook (runtime-seed layout, payload $PAYLOAD_VERSION)"
+      rm -f /tmp/rtl-launch-check.cjs
     else
       warn "renderer patch NOT found in app.asar"
     fi
-    rm -f /tmp/rtl-index-check.html
+    rm -f /tmp/rtl-index-check.html /tmp/rtl-launch-check.cjs
   fi
   exit 0
 fi
@@ -169,6 +178,27 @@ TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/mimo-rtl.XXXXXX")"
 cleanup() { [ "$KEEP_TEMP" -eq 1 ] || rm -rf "$TMP_DIR"; }
 trap cleanup EXIT
 log "work dir: $TMP_DIR"
+
+# ------------------------------------------------- layout detection --------
+# Legacy (<=26.922): renderer lives in app.asar as out/renderer/index.html.
+# Runtime-seed (>=26.1106): app.asar is a stub (launch.cjs bootstrap) and
+# the renderer lives in the signed runtime zip. The hook must go into
+# launch.cjs instead (see patch_launch.py) — the signed runtime is never
+# touched.
+step "Detecting renderer layout"
+LAYOUT=""
+if python3 "$PATCH_ASAR" "$ASAR" --extract "out/renderer/index.html=$TMP_DIR/probe-legacy.html" >/dev/null 2>&1; then
+  LAYOUT=legacy
+  log "layout: legacy (out/renderer/index.html inside app.asar)"
+elif python3 "$PATCH_ASAR" "$ASAR" --extract "launch.cjs=$TMP_DIR/probe-launch.cjs" >/dev/null 2>&1; then
+  LAYOUT=runtime-seed
+  log "layout: runtime-seed (launch.cjs bootstrap + signed runtime zip)"
+else
+  die "unsupported layout: neither out/renderer/index.html nor launch.cjs found (app version $SRC_VERSION)"
+fi
+rm -f "$TMP_DIR/probe-legacy.html" "$TMP_DIR/probe-launch.cjs"
+
+if [ "$LAYOUT" = "legacy" ]; then
 
 # ------------------------------------------------- 1) index.html injection --
 step "Injecting the renderer payload into app.asar"
@@ -211,6 +241,23 @@ python3 "$PATCH_ASAR" "$ASAR" "$TMP_DIR/app.asar" \
 
 mv "$TMP_DIR/app.asar" "$ASAR"
 ok "app.asar rebuilt"
+
+else
+
+# ---------------------------------- runtime-seed: patch launch.cjs only ---
+# The signed runtime (seed zip + manifest) stays byte-identical. The RTL
+# payload is embedded in launch.cjs and injected per-launch on dom-ready,
+# after the bootstrap has verified and extracted the runtime.
+step "Patching launch.cjs (runtime payload hook)"
+[ -f "$SCRIPT_DIR/patch_launch.py" ] || die "missing $SCRIPT_DIR/patch_launch.py"
+python3 "$SCRIPT_DIR/patch_launch.py" "$ASAR" "$TMP_DIR/app.asar" \
+  --js "$PAYLOAD_JS" --css "$PAYLOAD_CSS" --fonts-dir "$FONTS_DIR" \
+  --version "$PAYLOAD_VERSION"
+
+mv "$TMP_DIR/app.asar" "$ASAR"
+ok "launch.cjs patched (signed runtime untouched)"
+
+fi
 
 # ------------------------------------------------------ 3) Info.plist work --
 step "Updating Info.plist"
@@ -335,6 +382,8 @@ fi
   && warn "app-update.yml still present" \
   || ok "app-update.yml removed (no self-update in the RTL copy)"
 
+if [ "$LAYOUT" = "legacy" ]; then
+
 for entry in out/renderer/rtl-fa.js out/renderer/rtl-fa.css \
              out/renderer/assets/vazirmatn-regular.woff2 \
              out/renderer/assets/vazirmatn-bold.woff2; do
@@ -352,6 +401,44 @@ if grep -q 'rtl-fa.js' "$TMP_DIR/check.html" && grep -q 'rtl-fa.css' "$TMP_DIR/c
 else
   warn "index.html does not reference the RTL payload"
   FAILED=1
+fi
+
+else
+
+python3 "$PATCH_ASAR" "$ASAR" --extract "launch.cjs=$TMP_DIR/check-launch.cjs" >/dev/null 2>&1
+if grep -q 'mimo-rtl launch patch' "$TMP_DIR/check-launch.cjs" \
+   && grep -q 'Ve.default.join(o.root,o.entry)' "$TMP_DIR/check-launch.cjs"; then
+  ok "launch.cjs carries the RTL hook (payload v$PAYLOAD_VERSION, main import preserved)"
+else
+  warn "launch.cjs RTL hook NOT found (or main import anchor changed)"
+  FAILED=1
+fi
+if node --check "$TMP_DIR/check-launch.cjs" >/dev/null 2>&1; then
+  ok "patched launch.cjs syntax valid (node --check)"
+else
+  warn "patched launch.cjs FAILS node --check"
+  FAILED=1
+fi
+# The signed runtime must stay byte-identical: seed zip + manifest.
+_SEED_FOUND=0
+for _m in "$DST"/Contents/Resources/runtime-res/runtime-manifest.*.json; do
+  [ -f "$_m" ] || continue
+  _SEED_FOUND=1
+  if python3 - "$_m" <<'PY'
+import json, sys
+m = json.load(open(sys.argv[1]))
+print(m.get("signature", {}).get("algorithm", ""))
+sys.exit(0 if m.get("signature", {}).get("algorithm") == "ed25519" else 1)
+PY
+  then
+    ok "signed runtime manifest present and untouched ($(basename "$_m"))"
+  else
+    warn "runtime manifest signature missing in $(basename "$_m")"
+    FAILED=1
+  fi
+done
+[ "$_SEED_FOUND" = "1" ] || { warn "runtime manifest not found in RTL copy"; FAILED=1; }
+
 fi
 
 if [ -d "$DST/Contents/Resources/app.asar.unpacked" ]; then

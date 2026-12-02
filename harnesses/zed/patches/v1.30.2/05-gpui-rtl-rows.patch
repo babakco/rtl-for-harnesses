@@ -1,0 +1,1554 @@
+diff --git a/crates/gpui/src/elements/text.rs b/crates/gpui/src/elements/text.rs
+index 1c9f660..e2249d8 100644
+--- a/crates/gpui/src/elements/text.rs
++++ b/crates/gpui/src/elements/text.rs
+@@ -263,7 +263,7 @@ impl Element for &'static str {
+         cx: &mut App,
+     ) -> (LayoutId, Self::RequestLayoutState) {
+         let state = TextLayout::default();
+-        let layout_id = state.layout(SharedString::new_static(self), None, window, cx);
++        let layout_id = state.layout(SharedString::new_static(self), None, false, window, cx);
+         (layout_id, state)
+     }
+ 
+@@ -329,7 +329,7 @@ impl Element for SharedString {
+         cx: &mut App,
+     ) -> (LayoutId, Self::RequestLayoutState) {
+         let state = TextLayout::default();
+-        let layout_id = state.layout(self.clone(), None, window, cx);
++        let layout_id = state.layout(self.clone(), None, false, window, cx);
+         (layout_id, state)
+     }
+ 
+@@ -369,6 +369,8 @@ pub struct StyledText {
+     runs: Option<Vec<TextRun>>,
+     delayed_highlights: Option<Vec<(Range<usize>, HighlightStyle)>>,
+     delayed_font_family_overrides: Option<Vec<(Range<usize>, SharedString)>>,
++    /// ZED-RTL: shape this text with a right-to-left paragraph base direction.
++    rtl_base: bool,
+     layout: TextLayout,
+ }
+ 
+@@ -380,10 +382,21 @@ impl StyledText {
+             runs: None,
+             delayed_highlights: None,
+             delayed_font_family_overrides: None,
++            rtl_base: false,
+             layout: TextLayout::default(),
+         }
+     }
+ 
++    /// ZED-RTL: force a right-to-left paragraph base direction when shaping.
++    ///
++    /// This makes mixed English/Persian paragraphs read in RTL order (the
++    /// first logical word sits at the right edge). Callers must only enable
++    /// it for paragraphs that contain RTL text; code blocks stay LTR.
++    pub fn with_rtl_base(mut self, rtl_base: bool) -> Self {
++        self.rtl_base = rtl_base;
++        self
++    }
++
+     /// Get the layout for this element. This can be used to map indices to pixels and vice versa.
+     pub fn layout(&self) -> &TextLayout {
+         &self.layout
+@@ -547,7 +560,9 @@ impl Element for StyledText {
+             Self::apply_font_family_overrides(runs, overrides);
+         }
+ 
+-        let layout_id = self.layout.layout(self.text.clone(), runs, window, cx);
++        let layout_id = self
++            .layout
++            .layout(self.text.clone(), runs, self.rtl_base, window, cx);
+         (layout_id, ())
+     }
+ 
+@@ -603,6 +618,7 @@ impl TextLayout {
+         &self,
+         text: SharedString,
+         runs: Option<Vec<TextRun>>,
++        rtl_base: bool,
+         window: &mut Window,
+         _: &mut App,
+     ) -> LayoutId {
+@@ -686,7 +702,14 @@ impl TextLayout {
+                         )
+                     } else if let Some(unclipped) = window
+                         .text_system()
+-                        .shape_text(text.clone(), font_size, &runs, None, None)
++                        .shape_text_with_direction(
++                            text.clone(),
++                            font_size,
++                            &runs,
++                            None,
++                            None,
++                            rtl_base,
++                        )
+                         .log_err()
+                         && unclipped
+                             .iter()
+@@ -715,12 +738,13 @@ impl TextLayout {
+ 
+                 let Some(lines) = window
+                     .text_system()
+-                    .shape_text(
++                    .shape_text_with_direction(
+                         text,
+                         font_size,
+                         &runs,
+                         wrap_width,            // Wrap if we know the width.
+                         text_style.line_clamp, // Limit the number of lines if line_clamp is set.
++                        rtl_base,
+                     )
+                     .log_err()
+                 else {
+diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
+index 86520ab..5914760 100644
+--- a/crates/gpui/src/platform.rs
++++ b/crates/gpui/src/platform.rs
+@@ -1616,6 +1616,20 @@ pub trait PlatformTextSystem: Send + Sync {
+     ) -> Result<(Size<DevicePixels>, Vec<u8>)>;
+     /// Layout a line of text with the given font runs.
+     fn layout_line(&self, text: &str, font_size: Pixels, runs: &[FontRun]) -> LineLayout;
++    /// Layout a line of text with an explicit paragraph base direction.
++    ///
++    /// `rtl_base` requests a right-to-left base direction (Persian/Arabic
++    /// paragraphs). Platforms that cannot express it may ignore the flag; the
++    /// default keeps the legacy behavior exactly.
++    fn layout_line_with_direction(
++        &self,
++        text: &str,
++        font_size: Pixels,
++        runs: &[FontRun],
++        _rtl_base: bool,
++    ) -> LineLayout {
++        self.layout_line(text, font_size, runs)
++    }
+     /// Returns the recommended text rendering mode for the given font and size.
+     fn recommended_rendering_mode(&self, _font_id: FontId, _font_size: Pixels)
+     -> TextRenderingMode;
+diff --git a/crates/gpui/src/text_system.rs b/crates/gpui/src/text_system.rs
+index 0b75b98..c923b97 100644
+--- a/crates/gpui/src/text_system.rs
++++ b/crates/gpui/src/text_system.rs
+@@ -428,6 +428,43 @@ impl TextSystem {
+             .width
+     }
+ 
++    /// ZED-RTL: shaped advance width of every cluster in `text`, keyed by the
++    /// cluster's byte offset.
++    ///
++    /// Arabic-script letters change shape with their neighbours, so the sum of
++    /// per-character widths overstates Persian text by roughly a third. Soft
++    /// wrapping has to measure the *shaped* text, otherwise Persian lines wrap
++    /// far earlier than they need to.
++    pub fn cluster_widths(
++        &self,
++        text: &str,
++        font_size: Pixels,
++        font_id: FontId,
++    ) -> FxHashMap<usize, Pixels> {
++        let layout = self.platform_text_system.layout_line(
++            text,
++            font_size,
++            &[FontRun {
++                len: text.len(),
++                font_id,
++            }],
++        );
++
++        let glyphs: Vec<&ShapedGlyph> = layout.runs.iter().flat_map(|run| &run.glyphs).collect();
++        let mut widths: FxHashMap<usize, Pixels> = FxHashMap::default();
++        for (ix, glyph) in glyphs.iter().enumerate() {
++            // Glyphs are stored in paint order, so a glyph's advance is the
++            // distance to the next one; the last one runs to the line width.
++            let advance = match glyphs.get(ix + 1) {
++                Some(next) => next.position.x - glyph.position.x,
++                None => layout.width - glyph.position.x,
++            }
++            .max(px(0.));
++            *widths.entry(glyph.index).or_insert(px(0.)) += advance;
++        }
++        widths
++    }
++
+     /// Returns the width of an `em`.
+     ///
+     /// Uses the width of the `m` character in the given font and size.
+@@ -675,6 +712,23 @@ impl WindowTextSystem {
+         font_size: Pixels,
+         runs: &[TextRun],
+         force_width: Option<Pixels>,
++    ) -> ShapedLine {
++        self.shape_line_with_direction(text, font_size, runs, force_width, false)
++    }
++
++    /// Like [`Self::shape_line`], but with an explicit paragraph base direction.
++    ///
++    /// `rtl_base` shapes RTL-first paragraphs (Persian/Arabic) with a
++    /// right-to-left base direction, which is what makes mixed
++    /// English/Persian paragraphs read in RTL order. LTR callers keep using
++    /// [`Self::shape_line`].
++    pub fn shape_line_with_direction(
++        &self,
++        text: SharedString,
++        font_size: Pixels,
++        runs: &[TextRun],
++        force_width: Option<Pixels>,
++        rtl_base: bool,
+     ) -> ShapedLine {
+         debug_assert!(
+             text.find('\n').is_none(),
+@@ -701,7 +755,8 @@ impl WindowTextSystem {
+             });
+         }
+ 
+-        let layout = self.layout_line(&text, font_size, runs, force_width);
++        let layout =
++            self.layout_line_with_direction(text.clone(), font_size, runs, force_width, rtl_base);
+ 
+         ShapedLine {
+             layout,
+@@ -720,6 +775,19 @@ impl WindowTextSystem {
+         runs: &[TextRun],
+         wrap_width: Option<Pixels>,
+         line_clamp: Option<usize>,
++    ) -> Result<SmallVec<[WrappedLine; 1]>> {
++        self.shape_text_with_direction(text, font_size, runs, wrap_width, line_clamp, false)
++    }
++
++    /// Like [`Self::shape_text`], but with an explicit paragraph base direction.
++    pub fn shape_text_with_direction(
++        &self,
++        text: SharedString,
++        font_size: Pixels,
++        runs: &[TextRun],
++        wrap_width: Option<Pixels>,
++        line_clamp: Option<usize>,
++        rtl_base: bool,
+     ) -> Result<SmallVec<[WrappedLine; 1]>> {
+         let mut runs = runs.iter().filter(|run| run.len > 0).cloned().peekable();
+         let mut font_runs = self.font_runs_buffer.take();
+@@ -787,6 +855,7 @@ impl WindowTextSystem {
+                 &font_runs,
+                 wrap_width,
+                 max_wrap_lines.map(|max| max.saturating_sub(wrapped_lines)),
++                rtl_base,
+             );
+             wrapped_lines += layout.wrap_boundaries.len();
+ 
+@@ -856,14 +925,30 @@ impl WindowTextSystem {
+         runs: &[TextRun],
+         force_width: Option<Pixels>,
+     ) -> Arc<LineLayout>
++    where
++        Text: AsRef<str>,
++        SharedString: From<Text>,
++    {
++        self.layout_line_with_direction(text, font_size, runs, force_width, false)
++    }
++
++    /// ZED-RTL: like [`Self::layout_line`], but with an explicit paragraph base direction.
++    pub fn layout_line_with_direction<Text>(
++        &self,
++        text: Text,
++        font_size: Pixels,
++        runs: &[TextRun],
++        force_width: Option<Pixels>,
++        rtl_base: bool,
++    ) -> Arc<LineLayout>
+     where
+         Text: AsRef<str>,
+         SharedString: From<Text>,
+     {
+         let font_runs = self.font_runs(runs);
+-        let layout = self
+-            .line_layout_cache
+-            .layout_line(text, font_size, &font_runs, force_width);
++        let layout =
++            self.line_layout_cache
++                .layout_line(text, font_size, &font_runs, force_width, rtl_base);
+         self.font_runs_buffer.set(font_runs);
+         layout
+     }
+@@ -917,6 +1002,7 @@ impl WindowTextSystem {
+                     font_id,
+                 }],
+                 None,
++                false,
+             )
+             .width
+     }
+diff --git a/crates/gpui/src/text_system/line.rs b/crates/gpui/src/text_system/line.rs
+index e0eb71f..804e7f6 100644
+--- a/crates/gpui/src/text_system/line.rs
++++ b/crates/gpui/src/text_system/line.rs
+@@ -1,3 +1,4 @@
++use super::line_layout::glyphs_run_visual_rtl;
+ use crate::{
+     App, Bounds, DevicePixels, Half, Hsla, LineLayout, Pixels, Point, RenderGlyphParams, Result,
+     SharedString, StrikethroughStyle, TextAlign, UnderlineStyle, Window, WrapBoundary,
+@@ -49,6 +50,23 @@ pub struct ShapedLine {
+     pub(crate) decoration_runs: SmallVec<[DecorationRun; 32]>,
+ }
+ 
++/// ZED-RTL: true when `text` contains a strongly RTL character. Used only as
++/// the tie-breaker for single-cluster shaped lines, where glyph positions
++/// cannot reveal the script direction.
++fn text_has_strong_rtl(text: &str) -> bool {
++    text.chars().any(|c| {
++        matches!(c,
++            '\u{0590}'..='\u{08FF}'
++            | '\u{FB50}'..='\u{FDFF}'
++            | '\u{FE70}'..='\u{FEFF}'
++            | '\u{200F}'
++            | '\u{202B}'
++            | '\u{202E}'
++            | '\u{2066}'..='\u{2069}'
++        )
++    })
++}
++
+ impl ShapedLine {
+     /// Returns a forward-only cursor for this shaped line.
+     pub fn cursor(&self) -> ShapedLineCursor<'_> {
+@@ -104,6 +122,32 @@ impl ShapedLine {
+         self
+     }
+ 
++    /// ZED-RTL: visual boundary before `index`, with the correct direction
++    /// for mixed bidi text. The generic [`LineLayout::x_for_boundary`] infers
++    /// direction from glyph order; a single cluster has no neighbour to
++    /// compare, so fall back to the text's own RTL script here.
++    pub fn x_for_boundary(&self, index: usize) -> Pixels {
++        let index = index.min(self.layout.len);
++        let mut min_index = usize::MAX;
++        let mut max_index = 0usize;
++        let mut glyph_count = 0usize;
++        for run in &self.layout.runs {
++            for glyph in &run.glyphs {
++                glyph_count += 1;
++                min_index = min_index.min(glyph.index);
++                max_index = max_index.max(glyph.index);
++            }
++        }
++        if glyph_count > 0 && min_index == max_index && text_has_strong_rtl(&self.text) {
++            return if index == 0 {
++                self.layout.width
++            } else {
++                px(0.)
++            };
++        }
++        self.layout.x_for_boundary(index)
++    }
++
+     /// Paint the line of text to the window.
+     pub fn paint(
+         &self,
+@@ -551,6 +595,13 @@ fn paint_line(
+         let underline_y_offset = underline_y_offset(line_height, layout.ascent, layout.descent);
+         let mut decoration_runs = decoration_runs.iter();
+         let mut wraps = wrap_boundaries.iter().peekable();
++        // ZED-RTL: wrapped rows of visual-RTL text must stack bottom-up
++        // (first vec chunk = logical tail belongs at the bottom); otherwise
++        // multi-row RTL paragraphs render upside-down. LTR takes the legacy
++        // path exactly (y_step = +line_height).
++        let total_rows = wrap_boundaries.len() + 1;
++        let flip_rows = total_rows > 1 && glyphs_run_visual_rtl(&layout.runs);
++        let y_step = line_height * if flip_rows { -1. } else { 1. };
+         let mut run_end = 0;
+         let mut color = black();
+         let mut current_underline: Option<(Point<Pixels>, UnderlineStyle, Range<usize>)> = None;
+@@ -565,7 +616,11 @@ fn paint_line(
+                 layout,
+                 wraps.peek(),
+             ),
+-            origin.y,
++            if flip_rows {
++                origin.y + line_height * (total_rows - 1) as f32
++            } else {
++                origin.y
++            },
+         );
+         let mut prev_glyph_position = Point::default();
+         let mut max_glyph_size = size(px(0.), px(0.));
+@@ -596,7 +651,7 @@ fn paint_line(
+                         );
+                         if glyph.index < run_end {
+                             underline_origin.x = origin.x;
+-                            underline_origin.y += line_height;
++                            underline_origin.y += y_step;
+                         } else {
+                             current_underline = None;
+                         }
+@@ -614,7 +669,7 @@ fn paint_line(
+                         );
+                         if glyph.index < run_end {
+                             strikethrough_origin.x = origin.x;
+-                            strikethrough_origin.y += line_height;
++                            strikethrough_origin.y += y_step;
+                         } else {
+                             current_strikethrough = None;
+                         }
+@@ -628,7 +683,7 @@ fn paint_line(
+                         layout,
+                         wraps.peek(),
+                     );
+-                    glyph_origin.y += line_height;
++                    glyph_origin.y += y_step;
+                 }
+                 prev_glyph_position = glyph.position;
+ 
+@@ -814,6 +869,10 @@ fn paint_line_background(
+         let mut run_end = 0;
+         let mut current_background: Option<(Point<Pixels>, Hsla)> = None;
+         let text_system = cx.text_system().clone();
++        // ZED-RTL: same bottom-up row assignment as `paint_line` (see above).
++        let total_rows = wrap_boundaries.len() + 1;
++        let flip_rows = total_rows > 1 && glyphs_run_visual_rtl(&layout.runs);
++        let y_step = line_height * if flip_rows { -1. } else { 1. };
+         let mut glyph_origin = point(
+             aligned_origin_x(
+                 origin,
+@@ -823,7 +882,11 @@ fn paint_line_background(
+                 layout,
+                 wraps.peek(),
+             ),
+-            origin.y,
++            if flip_rows {
++                origin.y + line_height * (total_rows - 1) as f32
++            } else {
++                origin.y
++            },
+         );
+         let mut prev_glyph_position = Point::default();
+         let mut max_glyph_size = size(px(0.), px(0.));
+@@ -849,7 +912,7 @@ fn paint_line_background(
+                         ));
+                         if glyph.index < run_end {
+                             background_origin.x = origin.x;
+-                            background_origin.y += line_height;
++                            background_origin.y += y_step;
+                         } else {
+                             current_background = None;
+                         }
+@@ -863,7 +926,7 @@ fn paint_line_background(
+                         layout,
+                         wraps.peek(),
+                     );
+-                    glyph_origin.y += line_height;
++                    glyph_origin.y += y_step;
+                 }
+                 prev_glyph_position = glyph.position;
+ 
+diff --git a/crates/gpui/src/text_system/line_layout.rs b/crates/gpui/src/text_system/line_layout.rs
+index 0686a70..adc3fb0 100644
+--- a/crates/gpui/src/text_system/line_layout.rs
++++ b/crates/gpui/src/text_system/line_layout.rs
+@@ -1,6 +1,5 @@
+ use crate::{FontId, GlyphId, Pixels, PlatformTextSystem, Point, SharedString, Size, point, px};
+ use collections::{FxHashMap, FxHashSet};
+-use itertools::Itertools;
+ use smallvec::SmallVec;
+ use std::{
+     borrow::Borrow,
+@@ -60,18 +59,35 @@ pub struct ShapedGlyph {
+ impl LineLayout {
+     /// The index for the character at the given x coordinate
+     pub fn index_for_x(&self, x: Pixels) -> Option<usize> {
++        // ZED-RTL: when glyphs are in visual-RTL order, x coordinates ascend
++        // from the logical end (left edge) to the logical start (right edge).
++        // Callers interpret `None` as "past the line end" and map it to
++        // `len`, so the outside-line clamps must be mirrored too: clicking in
++        // the blank area left of a right-aligned Persian line must land at
++        // the paragraph end, not at index 0.
++        let visual_rtl = self.is_visual_rtl();
+         if x >= self.width {
+-            None
+-        } else {
+-            for run in self.runs.iter().rev() {
+-                for glyph in run.glyphs.iter().rev() {
+-                    if glyph.position.x <= x {
+-                        return Some(glyph.index);
+-                    }
++            return if visual_rtl { Some(0) } else { None };
++        }
++        if x < px(0.) {
++            return if visual_rtl { None } else { Some(0) };
++        }
++
++        for run in self.runs.iter().rev() {
++            for glyph in run.glyphs.iter().rev() {
++                if glyph.position.x <= x {
++                    return Some(glyph.index);
+                 }
+             }
+-            Some(0)
+         }
++        Some(0)
++    }
++
++    /// True when this line's glyphs run in visual right-to-left order, i.e.
++    /// the first painted glyph carries a later logical index than the last.
++    /// See [`glyphs_run_visual_rtl`].
++    pub fn is_visual_rtl(&self) -> bool {
++        glyphs_run_visual_rtl(&self.runs)
+     }
+ 
+     /// closest_index_for_x returns the character boundary closest to the given x coordinate
+@@ -105,28 +121,115 @@ impl LineLayout {
+         self.len
+     }
+ 
+-    /// The x position of the character at the given index
++    /// The x position of the character at the given index.
++    ///
++    /// ZED-RTL: matches by smallest logical index (not first in vec order),
++    /// so visual-RTL glyph vecs (CoreText returns RTL runs right-to-left)
++    /// resolve to the exact glyph. For LTR vecs this is identical to the
++    /// previous first-match behavior.
+     pub fn x_for_index(&self, index: usize) -> Pixels {
++        let mut best: Option<(usize, Pixels)> = None;
+         for run in &self.runs {
+             for glyph in &run.glyphs {
+-                if glyph.index >= index {
+-                    return glyph.position.x;
++                if glyph.index >= index && best.is_none_or(|(best_ix, _)| glyph.index < best_ix) {
++                    best = Some((glyph.index, glyph.position.x));
+                 }
+             }
+         }
+-        self.width
++        best.map(|(_, x)| x).unwrap_or(self.width)
++    }
++
++    /// The x position of the visual boundary **before** logical byte `index`.
++    ///
++    /// The boundary belongs to the character *after* it: an LTR character is
++    /// entered from its left edge, an RTL character from its right edge. The
++    /// direction of a character is inferred from the shaped glyph order
++    /// (the next logical glyph lies to the right for LTR, to the left for
++    /// RTL), which keeps mixed bidi runs correct instead of assuming the
++    /// whole line follows its paragraph base direction.
++    ///
++    /// At the end of the line, the insertion point is the right edge of the
++    /// last glyph for an LTR ending and its left edge for an RTL ending.
++    pub fn x_for_boundary(&self, index: usize) -> Pixels {
++        let index = index.min(self.len);
++        let glyphs: SmallVec<[&ShapedGlyph; 8]> =
++            self.runs.iter().flat_map(|run| &run.glyphs).collect();
++        if glyphs.is_empty() {
++            return self.width;
++        }
++
++        let glyph_at_or_after = |target: usize| {
++            glyphs
++                .iter()
++                .filter(|glyph| glyph.index >= target)
++                .min_by_key(|glyph| glyph.index)
++        };
++        let logical_next = |glyph: &&ShapedGlyph| {
++            glyphs
++                .iter()
++                .filter(|other| other.index > glyph.index)
++                .min_by_key(|other| other.index)
++        };
++        let logical_prev = |glyph: &&ShapedGlyph| {
++            glyphs
++                .iter()
++                .filter(|other| other.index < glyph.index)
++                .max_by_key(|other| other.index)
++        };
++        // Right edge of a glyph: the next glyph painted to its right, or the
++        // line width for the rightmost glyph.
++        let right_edge = |glyph: &&ShapedGlyph| {
++            glyphs
++                .iter()
++                .filter(|other| other.position.x > glyph.position.x)
++                .map(|other| other.position.x)
++                .min()
++                .unwrap_or(self.width.max(glyph.position.x))
++        };
++        let is_rtl_glyph = |glyph: &&ShapedGlyph| {
++            if let Some(next) = logical_next(glyph) {
++                next.position.x < glyph.position.x
++            } else if let Some(prev) = logical_prev(glyph) {
++                prev.position.x > glyph.position.x
++            } else {
++                false
++            }
++        };
++
++        if index < self.len {
++            if let Some(glyph) = glyph_at_or_after(index) {
++                return if is_rtl_glyph(&glyph) {
++                    right_edge(&glyph)
++                } else {
++                    glyph.position.x
++                };
++            }
++        }
++
++        let last_glyph = glyphs
++            .iter()
++            .max_by_key(|glyph| glyph.index)
++            .expect("glyphs are not empty");
++        if is_rtl_glyph(last_glyph) {
++            last_glyph.position.x
++        } else {
++            right_edge(last_glyph)
++        }
+     }
+ 
+-    /// The corresponding Font at the given index
++    /// The corresponding Font at the given index.
++    ///
++    /// ZED-RTL: same smallest-index matching as `x_for_index` (see above).
+     pub fn font_id_for_index(&self, index: usize) -> Option<FontId> {
++        let mut best: Option<(usize, FontId)> = None;
+         for run in &self.runs {
+             for glyph in &run.glyphs {
+-                if glyph.index >= index {
+-                    return Some(run.font_id);
++                if glyph.index >= index && best.is_none_or(|(best_ix, _)| glyph.index < best_ix) {
++                    best = Some((glyph.index, run.font_id));
+                 }
+             }
+         }
+-        None
++        best.map(|(_, font_id)| font_id)
+     }
+ 
+     /// Split this layout at a byte index, returning `(prefix, suffix)`.
+@@ -198,15 +301,20 @@ impl LineLayout {
+         max_lines: Option<usize>,
+         scratch: &mut WrapScratch,
+     ) -> SmallVec<[WrapBoundary; 1]> {
+-        let mut boundaries = SmallVec::new();
++        let mut breaks: SmallVec<[usize; 8]> = SmallVec::new();
+         let mut current_segment: Option<Range<usize>> = None;
+-        let mut last_candidate_ix = None;
++        let mut last_candidate_index: Option<usize> = None;
+         let mut last_candidate_x = px(0.);
+-        let mut last_boundary = WrapBoundary {
+-            run_ix: 0,
+-            glyph_ix: 0,
+-        };
+-        let mut last_boundary_x = px(0.);
++
++        // ZED-RTL: a paragraph is filled from its *logical head*. For LTR text
++        // the logical head is the left edge, so the historical left-to-right
++        // walk is already correct. For RTL text the logical head is the right
++        // edge: walking left-to-right there fills the paragraph from its tail,
++        // which leaves the first display row almost empty and pushes the one
++        // short row to the top instead of the bottom. RTL paragraphs are
++        // therefore measured from the right edge.
++        let rtl = glyphs_run_visual_rtl(&self.runs);
++
+         // Shaping can combine characters across a line break opportunity, so we ignore those
+         // break opportunities that would separate them.
+         let WrapScratch {
+@@ -222,6 +330,8 @@ impl LineLayout {
+         break_indices.clear();
+         break_indices
+             .extend(LineWrapper::break_indices(text).filter(|index| glyph_indices.contains(index)));
++
++        // Glyphs in paint order (ascending x), each with its logical byte index.
+         let mut glyphs = self
+             .runs
+             .iter()
+@@ -235,10 +345,22 @@ impl LineLayout {
+                     )
+                 })
+             })
+-            .dedup_by(|(_, previous_index, ..), (_, index, ..)| previous_index == index)
+-            .peekable();
++            .collect::<SmallVec<[(WrapBoundary, usize, Pixels); 64]>>();
++        glyphs.dedup_by(|(_, index, _), (_, previous_index, _)| index == previous_index);
+ 
+-        while let Some((boundary, index, x)) = glyphs.next() {
++        let glyph_count = glyphs.len();
++        if glyph_count == 0 {
++            return SmallVec::new();
++        }
++
++        // Walk index sequence: forwards for LTR, backwards (right to left) for RTL.
++        let walk = |step: usize| if rtl { glyph_count - 1 - step } else { step };
++        let mut last_boundary_index = glyphs[walk(0)].1;
++        // Cursor measured in reading direction: right edge for RTL, left edge for LTR.
++        let mut last_boundary_x = if rtl { self.width } else { px(0.) };
++
++        for step in 0..glyph_count {
++            let (_, index, x) = glyphs[walk(step)];
+             let byte = text.as_bytes()[index];
+             if byte == b'\n' {
+                 continue;
+@@ -254,7 +376,7 @@ impl LineLayout {
+                 // UAX #9 support.
+                 let segment = break_indices.partition_point(|break_index| *break_index <= index);
+                 if current_segment.is_some() {
+-                    last_candidate_ix = Some(boundary);
++                    last_candidate_index = Some(index);
+                     last_candidate_x = x;
+                 }
+                 let start = segment
+@@ -266,28 +388,74 @@ impl LineLayout {
+                 current_segment = Some(start..end);
+             }
+ 
+-            let next_x = glyphs.peek().map_or(self.width, |(_, _, x)| *x);
+-            let width = next_x - last_boundary_x;
++            // How much of the row the glyphs consumed so far occupy, measured
++            // in reading direction. LTR grows to the right, so the far edge is
++            // the *next* glyph's pen position; RTL grows to the left, so it is
++            // the current glyph's own pen position. Using one formula for both
++            // shifts every RTL row by one glyph and breaks words early.
++            let width = if rtl {
++                last_boundary_x - x
++            } else {
++                let next_x = if step + 1 < glyph_count {
++                    glyphs[walk(step + 1)].2
++                } else {
++                    self.width
++                };
++                next_x - last_boundary_x
++            };
++
++            // A space that overflows does not start a new row: trailing
++            // whitespace hangs past the wrap width instead of pushing the
++            // word before it onto the next row.
++            let skip_wrap = rtl && byte == b' ';
+ 
+-            if width > wrap_width && boundary > last_boundary {
++            if !skip_wrap && width > wrap_width && index != last_boundary_index {
+                 // When used line_clamp, we should limit the number of lines.
+                 if let Some(max_lines) = max_lines
+-                    && boundaries.len() >= max_lines.saturating_sub(1)
++                    && breaks.len() >= max_lines.saturating_sub(1)
+                 {
+                     break;
+                 }
+ 
+-                if let Some(last_candidate_ix) = last_candidate_ix.take() {
+-                    last_boundary = last_candidate_ix;
++                if let Some(candidate_index) = last_candidate_index.take() {
++                    last_boundary_index = candidate_index;
+                     last_boundary_x = last_candidate_x;
+                 } else {
+-                    last_boundary = boundary;
++                    last_boundary_index = index;
+                     last_boundary_x = x;
+                 }
+-                boundaries.push(last_boundary);
++                breaks.push(last_boundary_index);
+             }
+         }
+ 
++        if breaks.is_empty() {
++            return SmallVec::new();
++        }
++
++        // ZED-RTL: `breaks` holds *logical* byte offsets, but `WrapBoundary` is
++        // a position in the paint-order glyph vector. A row is contiguous in
++        // both orders, so the row's first painted glyph is its glyph with the
++        // smallest vector position — the leftmost one. Resolving breaks this
++        // way keeps RTL rows from splitting words: the boundary lands on the
++        // row's leftmost glyph instead of its first logical one.
++        breaks.sort_unstable();
++        let mut row_starts = SmallVec::<[usize; 9]>::from_elem(usize::MAX, breaks.len() + 1);
++        for (vec_ix, (_, index, _)) in glyphs.iter().enumerate() {
++            let row = breaks.partition_point(|break_at| *break_at <= *index);
++            if vec_ix < row_starts[row] {
++                row_starts[row] = vec_ix;
++            }
++        }
++
++        // The row that owns vector position 0 has no boundary of its own; the
++        // remaining rows each contribute the position where they start.
++        let mut boundaries = SmallVec::with_capacity(breaks.len());
++        for start in row_starts.iter() {
++            if *start != usize::MAX && *start != 0 {
++                boundaries.push(glyphs[*start].0);
++            }
++        }
++        boundaries.sort_unstable();
+         boundaries
+     }
+ }
+@@ -321,6 +489,81 @@ impl WrappedLineLayout {
+         self.unwrapped_layout.len
+     }
+ 
++    /// ZED-RTL: true when this wrapped line's glyphs run in visual-RTL order
++    /// (CoreText returns RTL runs right-to-left for painting) **and** it was
++    /// actually wrapped into multiple rows. In that case wrapped rows must be
++    /// assigned bottom-up (see `paint_line`); otherwise rows would stack
++    /// upside-down with the logical tail on top. LTR text (and unwrapped
++    /// lines) always returns false, preserving legacy behavior exactly.
++    pub fn is_visual_rtl(&self) -> bool {
++        !self.wrap_boundaries.is_empty() && glyphs_run_visual_rtl(&self.unwrapped_layout.runs)
++    }
++
++    /// ZED-RTL: TRUE logical byte spans of each wrap chunk, in vec-chunk
++    /// order. Unlike the cumulative end indices used by legacy code (which
++    /// assume ascending logical order along the glyph vec), these stay
++    /// correct when glyphs run in visual (RTL) order: each chunk's span is
++    /// the min/max logical index of its own glyphs. For LTR layouts the
++    /// values coincide with the cumulative computation. Empty chunks yield
++    /// degenerate spans that never overlap a selection.
++    pub fn chunk_logical_spans(&self) -> SmallVec<[(usize, usize); 4]> {
++        let bounds: SmallVec<[(usize, usize); 4]> = self
++            .wrap_boundaries
++            .iter()
++            .map(|b| (b.run_ix, b.glyph_ix))
++            .collect();
++        let mut spans: SmallVec<[(usize, usize); 4]> = SmallVec::new();
++        let mut bi = 0usize;
++        let mut cur_lo = usize::MAX;
++        let mut cur_hi = 0usize;
++        let mut cur_any = false;
++        let mut last_hi = 0usize;
++        let flush_chunk = |cur_lo: &mut usize,
++                           cur_hi: &mut usize,
++                           cur_any: &mut bool,
++                           last_hi: &mut usize,
++                           spans: &mut SmallVec<[(usize, usize); 4]>| {
++            if *cur_any {
++                spans.push((*cur_lo, *cur_hi));
++                *last_hi = *cur_hi;
++            } else {
++                spans.push((*last_hi, *last_hi));
++            }
++            *cur_lo = usize::MAX;
++            *cur_hi = 0;
++            *cur_any = false;
++        };
++        for (ri, run) in self.unwrapped_layout.runs.iter().enumerate() {
++            for (gi, glyph) in run.glyphs.iter().enumerate() {
++                while bi < bounds.len() && bounds[bi] == (ri, gi) {
++                    flush_chunk(
++                        &mut cur_lo,
++                        &mut cur_hi,
++                        &mut cur_any,
++                        &mut last_hi,
++                        &mut spans,
++                    );
++                    bi += 1;
++                }
++                if glyph.index < cur_lo {
++                    cur_lo = glyph.index;
++                }
++                if glyph.index > cur_hi {
++                    cur_hi = glyph.index;
++                }
++                cur_any = true;
++            }
++        }
++        flush_chunk(
++            &mut cur_lo,
++            &mut cur_hi,
++            &mut cur_any,
++            &mut last_hi,
++            &mut spans,
++        );
++        spans
++    }
++
+     /// The width of this line, in pixels, whether or not it was wrapped.
+     pub fn width(&self) -> Pixels {
+         self.wrap_width
+@@ -392,7 +635,17 @@ impl WrappedLineLayout {
+         line_height: Pixels,
+         closest: bool,
+     ) -> Result<usize, usize> {
+-        let wrapped_line_ix = (position.y / line_height) as usize;
++        let mut wrapped_line_ix = (position.y / line_height) as usize;
++        // ZED-RTL: rows of visual-RTL text paint bottom-up (see `paint_line`),
++        // so map the visual row back to its vec-order chunk first. LTR takes
++        // the legacy path exactly.
++        let row_count = self.wrap_boundaries.len() + 1;
++        if row_count > 1
++            && glyphs_run_visual_rtl(&self.unwrapped_layout.runs)
++            && wrapped_line_ix < row_count
++        {
++            wrapped_line_ix = row_count - 1 - wrapped_line_ix;
++        }
+ 
+         let wrapped_line_start_index;
+         let wrapped_line_start_x;
+@@ -446,28 +699,65 @@ impl WrappedLineLayout {
+ 
+     /// Returns the pixel position for the given byte index.
+     pub fn position_for_index(&self, index: usize, line_height: Pixels) -> Option<Point<Pixels>> {
+-        let mut line_start_ix = 0;
+-        let line_end_indices = self
+-            .wrap_boundaries
+-            .iter()
+-            .map(|wrap_boundary| {
+-                let run = &self.unwrapped_layout.runs[wrap_boundary.run_ix];
+-                let glyph = &run.glyphs[wrap_boundary.glyph_ix];
+-                glyph.index
+-            })
+-            .chain([self.len()])
+-            .enumerate();
+-        for (ix, line_end_ix) in line_end_indices {
+-            let line_y = ix as f32 * line_height;
+-            if index < line_start_ix {
+-                break;
+-            } else if index > line_end_ix {
+-                line_start_ix = line_end_ix;
+-                continue;
+-            } else {
+-                let line_start_x = self.unwrapped_layout.x_for_index(line_start_ix);
+-                let x = self.unwrapped_layout.x_for_index(index) - line_start_x;
+-                return Some(point(x, line_y));
++        // Legacy x chain (paint-exact row bases, as `paint_line` uses them).
++        let mut x_chain: SmallVec<[(Pixels, Pixels); 4]> = SmallVec::new();
++        {
++            let mut sx = px(0.);
++            for b in self.wrap_boundaries.iter() {
++                let ex = self.unwrapped_layout.runs[b.run_ix].glyphs[b.glyph_ix]
++                    .position
++                    .x;
++                x_chain.push((sx, ex));
++                sx = ex;
++            }
++            x_chain.push((sx, self.unwrapped_layout.width));
++        }
++        // ZED-RTL: rows of visual-RTL text paint bottom-up (see `paint_line`),
++        // so emit chunks in reverse with their TRUE logical spans (which then
++        // ascend and keep the overlap logic working). LTR order is untouched.
++        let spans = self.chunk_logical_spans();
++        debug_assert_eq!(spans.len(), x_chain.len());
++        let flip_rows = self.is_visual_rtl() && spans.len() > 1;
++        let mut y_seq = 0usize;
++        if flip_rows {
++            for k in (0..x_chain.len()).rev() {
++                let (span_lo, span_hi) = spans[k];
++                let (base_x, _) = x_chain[k];
++                let line_y = y_seq as f32 * line_height;
++                y_seq += 1;
++                if index < span_lo {
++                    break;
++                } else if index > span_hi {
++                    continue;
++                } else {
++                    let x = self.unwrapped_layout.x_for_index(index) - base_x;
++                    return Some(point(x, line_y));
++                }
++            }
++        } else {
++            let mut line_start_ix = 0;
++            let line_end_indices = self
++                .wrap_boundaries
++                .iter()
++                .map(|wrap_boundary| {
++                    let run = &self.unwrapped_layout.runs[wrap_boundary.run_ix];
++                    let glyph = &run.glyphs[wrap_boundary.glyph_ix];
++                    glyph.index
++                })
++                .chain([self.len()])
++                .enumerate();
++            for (ix, line_end_ix) in line_end_indices {
++                let line_y = ix as f32 * line_height;
++                if index < line_start_ix {
++                    break;
++                } else if index > line_end_ix {
++                    line_start_ix = line_end_ix;
++                    continue;
++                } else {
++                    let line_start_x = self.unwrapped_layout.x_for_index(line_start_ix);
++                    let x = self.unwrapped_layout.x_for_index(index) - line_start_x;
++                    return Some(point(x, line_y));
++                }
+             }
+         }
+ 
+@@ -475,6 +765,27 @@ impl WrappedLineLayout {
+     }
+ }
+ 
++/// ZED-RTL: true when shaped glyphs run in visual-RTL order, i.e. the first
++/// painted glyph holds a later logical (string) index than the last one.
++/// CoreText emits RTL runs this way (right-to-left painting sequence with
++/// ascending x positions). LTR, empty and single-glyph inputs return false.
++pub(crate) fn glyphs_run_visual_rtl(runs: &[ShapedRun]) -> bool {
++    let mut first: Option<usize> = None;
++    let mut last = 0usize;
++    for run in runs.iter() {
++        for glyph in run.glyphs.iter() {
++            if first.is_none() {
++                first = Some(glyph.index);
++            }
++            last = glyph.index;
++        }
++    }
++    match first {
++        Some(first) => first > last,
++        None => false,
++    }
++}
++
+ pub(crate) struct LineLayoutCache {
+     state: RefCell<LineLayoutCacheState>,
+     wrap_scratch: RefCell<WrapScratch>,
+@@ -601,6 +912,7 @@ impl LineLayoutCache {
+         runs: &[FontRun],
+         wrap_width: Option<Pixels>,
+         max_lines: Option<usize>,
++        rtl_base: bool,
+     ) -> Arc<WrappedLineLayout>
+     where
+         Text: AsRef<str>,
+@@ -613,6 +925,7 @@ impl LineLayoutCache {
+             runs,
+             wrap_width,
+             force_width: None,
++            rtl_base,
+         } as &dyn AsCacheKeyRef;
+ 
+         let state = self.state.borrow();
+@@ -633,7 +946,8 @@ impl LineLayoutCache {
+         } else {
+             drop(state);
+             let text = SharedString::from(text);
+-            let unwrapped_layout = self.layout_line::<&SharedString>(&text, font_size, runs, None);
++            let unwrapped_layout =
++                self.layout_line::<&SharedString>(&text, font_size, runs, None, rtl_base);
+             let wrap_boundaries = if let Some(wrap_width) = wrap_width {
+                 unwrapped_layout.compute_wrap_boundaries(
+                     text.as_ref(),
+@@ -655,6 +969,7 @@ impl LineLayoutCache {
+                 runs: SmallVec::from(runs),
+                 wrap_width,
+                 force_width: None,
++                rtl_base,
+             });
+ 
+             let mut state = self.state.borrow_mut();
+@@ -674,6 +989,7 @@ impl LineLayoutCache {
+         font_size: Pixels,
+         runs: &[FontRun],
+         force_width: Option<Pixels>,
++        rtl_base: bool,
+     ) -> Arc<LineLayout>
+     where
+         Text: AsRef<str>,
+@@ -686,6 +1002,7 @@ impl LineLayoutCache {
+             runs,
+             wrap_width: None,
+             force_width,
++            rtl_base,
+         } as &dyn AsCacheKeyRef;
+ 
+         let state = self.state.borrow();
+@@ -707,7 +1024,7 @@ impl LineLayoutCache {
+             let text = SharedString::from(text);
+             let mut layout = self
+                 .platform_text_system
+-                .layout_line(&text, font_size, runs);
++                .layout_line_with_direction(&text, font_size, runs, rtl_base);
+ 
+             if let Some(force_width) = force_width {
+                 apply_force_width_to_layout(&mut layout, force_width);
+@@ -719,6 +1036,7 @@ impl LineLayoutCache {
+                 runs: SmallVec::from(runs),
+                 wrap_width: None,
+                 force_width,
++                rtl_base,
+             });
+             let layout = Arc::new(layout);
+             current_frame.lines.insert(key.clone(), layout.clone());
+@@ -794,6 +1112,7 @@ struct CacheKey {
+     runs: SmallVec<[FontRun; 1]>,
+     wrap_width: Option<Pixels>,
+     force_width: Option<Pixels>,
++    rtl_base: bool,
+ }
+ 
+ #[derive(Copy, Clone, PartialEq, Eq, Hash)]
+@@ -803,6 +1122,7 @@ struct CacheKeyRef<'a> {
+     runs: &'a [FontRun],
+     wrap_width: Option<Pixels>,
+     force_width: Option<Pixels>,
++    rtl_base: bool,
+ }
+ 
+ impl PartialEq for dyn AsCacheKeyRef + '_ {
+@@ -827,6 +1147,7 @@ impl AsCacheKeyRef for CacheKey {
+             runs: self.runs.as_slice(),
+             wrap_width: self.wrap_width,
+             force_width: self.force_width,
++            rtl_base: self.rtl_base,
+         }
+     }
+ }
+@@ -942,7 +1263,10 @@ mod tests {
+     #[test]
+     fn test_wrap_right_to_left_text() {
+         for (text, indices, expected_boundaries) in [
+-            ("אבג דהו", vec![11, 9, 7, 6, 4, 2, 0], vec![4]),
++            // ZED-RTL: the first row now ends *after* the space (glyph 3),
++            // so it is filled to the full wrap width instead of stopping one
++            // glyph short. Visually identical, geometrically exact.
++            ("אבג דהו", vec![11, 9, 7, 6, 4, 2, 0], vec![3]),
+             ("a אבג b", vec![0, 1, 6, 4, 2, 8, 9], vec![2, 6]),
+         ] {
+             let mut layout = make_layout(
+@@ -1072,4 +1396,351 @@ mod tests {
+         let positions = glyph_x_positions(&layout);
+         assert_eq!(positions, vec![0.5, 0.5]);
+     }
++
++    // ZED-RTL: visual-order detection -------------------------------------
++    #[test]
++    fn test_glyphs_run_visual_rtl() {
++        // LTR: indices ascend along paint order.
++        assert!(!glyphs_run_visual_rtl(
++            &make_layout(vec![glyph_at(0., 0), glyph_at(10., 2), glyph_at(20., 4),]).runs
++        ));
++        // RTL visual: indices descend along paint order.
++        assert!(glyphs_run_visual_rtl(
++            &make_layout(vec![glyph_at(0., 10), glyph_at(10., 8), glyph_at(20., 6),]).runs
++        ));
++        // Empty / single glyph: never RTL.
++        assert!(!glyphs_run_visual_rtl(&[]));
++        assert!(!glyphs_run_visual_rtl(
++            &make_layout(vec![glyph_at(0., 5)]).runs
++        ));
++    }
++
++    fn make_wrapped_rtl() -> WrappedLineLayout {
++        // Simulates a pure-RTL CoreText layout: 6 glyphs, logical indices
++        // descending along the left-to-right paint order.
++        let mut layout = make_layout(vec![
++            glyph_at(0., 10),
++            glyph_at(10., 8),
++            glyph_at(20., 6),
++            glyph_at(30., 4),
++            glyph_at(40., 2),
++            glyph_at(50., 0),
++        ]);
++        layout.len = 12;
++        WrappedLineLayout {
++            unwrapped_layout: Arc::new(layout),
++            wrap_boundaries: {
++                let mut v = SmallVec::new();
++                v.push(WrapBoundary {
++                    run_ix: 0,
++                    glyph_ix: 2,
++                });
++                v.push(WrapBoundary {
++                    run_ix: 0,
++                    glyph_ix: 4,
++                });
++                v
++            },
++            wrap_width: Some(px(25.)),
++        }
++    }
++
++    fn make_wrapped_ltr() -> WrappedLineLayout {
++        let mut layout = make_layout(vec![
++            glyph_at(0., 0),
++            glyph_at(10., 2),
++            glyph_at(20., 4),
++            glyph_at(30., 6),
++            glyph_at(40., 8),
++            glyph_at(50., 10),
++        ]);
++        layout.len = 12;
++        WrappedLineLayout {
++            unwrapped_layout: Arc::new(layout),
++            wrap_boundaries: {
++                let mut v = SmallVec::new();
++                v.push(WrapBoundary {
++                    run_ix: 0,
++                    glyph_ix: 2,
++                });
++                v.push(WrapBoundary {
++                    run_ix: 0,
++                    glyph_ix: 4,
++                });
++                v
++            },
++            wrap_width: Some(px(25.)),
++        }
++    }
++
++    #[test]
++    fn test_visual_rtl_detection_on_wrapped_lines() {
++        assert!(make_wrapped_rtl().is_visual_rtl());
++        assert!(!make_wrapped_ltr().is_visual_rtl());
++        // Unwrapped lines never flip, even with RTL content.
++        let mut single = make_wrapped_rtl();
++        single.wrap_boundaries.clear();
++        assert!(!single.is_visual_rtl());
++    }
++
++    #[test]
++    fn test_position_for_index_rtl_rows_bottom_up() {
++        // Vec chunks: C0=[10,8] C1=[6,4] C2=[2,0]; flipped display puts the
++        // logical head (C2) on top.
++        let rtl = make_wrapped_rtl();
++        let lh = px(10.);
++        // Logical head -> top row.
++        assert_eq!(rtl.position_for_index(1, lh), Some(point(px(0.), px(0.))));
++        // Logical tail -> bottom row.
++        let tail = rtl.position_for_index(9, lh).expect("tail maps");
++        assert_eq!(tail.y, px(20.));
++        // LTR control: head on top via legacy path (caret rounds to next
++        // glyph, matching long-standing min-match semantics).
++        let ltr = make_wrapped_ltr();
++        assert_eq!(ltr.position_for_index(1, lh), Some(point(px(10.), px(0.))));
++        assert_eq!(ltr.position_for_index(9, lh).map(|p| p.y), Some(px(20.)));
++    }
++
++    #[test]
++    fn test_index_for_position_rtl_rows_bottom_up() {
++        let rtl = make_wrapped_rtl();
++        let lh = px(10.);
++        // Top row shows the logical head: clicking top-left hits low indices.
++        // (Row C2 spans unwrapped x 40..50; adjusted x lands on glyph ix 2.)
++        assert_eq!(rtl.index_for_position(point(px(5.), px(5.)), lh), Ok(2));
++        // Bottom row shows the logical tail.
++        let bottom = rtl.index_for_position(point(px(5.), px(25.)), lh);
++        assert!(matches!(bottom, Ok(ix) if ix >= 8));
++        // LTR control unchanged.
++        let ltr = make_wrapped_ltr();
++        assert_eq!(ltr.index_for_position(point(px(5.), px(5.)), lh), Ok(0));
++    }
++
++    #[test]
++    fn test_x_for_index_min_match_on_visual_vecs() {
++        // RTL-visual vec: exact glyph positions by logical index.
++        let rtl = make_wrapped_rtl();
++        let layout = &rtl.unwrapped_layout;
++        assert_eq!(layout.x_for_index(8), px(10.));
++        assert_eq!(layout.x_for_index(0), px(50.));
++        assert_eq!(layout.x_for_index(11), px(100.));
++        // LTR vec unchanged (first match == min match).
++        let ltr = make_wrapped_ltr();
++        assert_eq!(ltr.unwrapped_layout.x_for_index(4), px(20.));
++    }
++
++    #[test]
++    fn test_x_for_boundary_rtl_selection_edges() {
++        // Visual-RTL: boundary 0 is the right edge; higher logical indices
++        // move left; the line end is the left edge. Using these boundaries
++        // makes selection painting cover the selected text, not its complement.
++        let rtl = make_wrapped_rtl();
++        let layout = &rtl.unwrapped_layout;
++        assert_eq!(layout.x_for_boundary(0), px(100.));
++        assert_eq!(layout.x_for_boundary(1), px(50.));
++        assert_eq!(layout.x_for_boundary(10), px(10.));
++        assert_eq!(layout.x_for_boundary(12), px(0.));
++
++        // LTR keeps the legacy left-edge boundaries.
++        let ltr = make_wrapped_ltr();
++        let layout = &ltr.unwrapped_layout;
++        assert_eq!(layout.x_for_boundary(0), px(0.));
++        assert_eq!(layout.x_for_boundary(4), px(20.));
++        assert_eq!(layout.x_for_boundary(12), px(100.));
++    }
++
++    #[test]
++    fn test_x_for_boundary_mixed_bidi_runs() {
++        // "سلام ABC" with an RTL paragraph base, positions from CoreText:
++        // the Latin run sits on the left, the Persian words on the right.
++        // Boundaries inside each run must follow that run's direction.
++        let mut layout = make_layout(vec![
++            glyph_at(0., 9),   // A
++            glyph_at(9., 10),  // B
++            glyph_at(18., 11), // C
++            glyph_at(28., 8),  // space
++            glyph_at(32., 6),  // م
++            glyph_at(40., 2),  // ل + ا
++            glyph_at(50., 0),  // س
++        ]);
++        layout.len = 12;
++
++        // Before the Persian word: right edge of س.
++        assert_eq!(layout.x_for_boundary(0), layout.width);
++        // Before م (boundary after the ل/ا cluster): right edge of م.
++        assert_eq!(layout.x_for_boundary(6), px(40.));
++        // Before the Latin run: left edge of A.
++        assert_eq!(layout.x_for_boundary(9), px(0.));
++        // End of the line: right edge of C.
++        assert_eq!(layout.x_for_boundary(12), px(28.));
++    }
++
++    /// Build a paragraph whose glyph vector is in visual right-to-left order:
++    /// the first painted glyph carries the highest logical index.
++    fn make_visual_rtl_paragraph(text: &str, advance: f32) -> LineLayout {
++        let char_count = text.chars().count();
++        let glyphs = (0..char_count)
++            .map(|step| {
++                let index = text
++                    .char_indices()
++                    .nth(char_count - 1 - step)
++                    .map(|(ix, _)| ix)
++                    .unwrap_or(0);
++                glyph_at(step as f32 * advance, index)
++            })
++            .collect();
++        let mut layout = make_layout(glyphs);
++        layout.width = px(char_count as f32 * advance);
++        layout.len = text.len();
++        layout
++    }
++
++    /// Splits a wrapped layout into rows, returning each row's logical byte
++    /// span and its painted width, in paint order (ascending x).
++    fn wrap_rows(layout: &LineLayout, text: &str, width: f32) -> Vec<(usize, usize, f32)> {
++        let mut scratch = WrapScratch {
++            glyph_indices: FxHashSet::default(),
++            break_indices: Vec::new(),
++        };
++        let boundaries = layout.compute_wrap_boundaries(text, px(width), None, &mut scratch);
++
++        let mut edges = vec![px(0.)];
++        for boundary in &boundaries {
++            edges.push(
++                layout.runs[boundary.run_ix].glyphs[boundary.glyph_ix]
++                    .position
++                    .x,
++            );
++        }
++        edges.push(layout.width);
++
++        let glyphs: Vec<&ShapedGlyph> = layout.runs.iter().flat_map(|run| &run.glyphs).collect();
++        let mut rows = Vec::new();
++        for (row, edge) in edges.windows(2).enumerate() {
++            let start = if row == 0 {
++                0
++            } else {
++                let boundary = boundaries[row - 1];
++                let mut position = 0;
++                for (run_ix, run) in layout.runs.iter().enumerate() {
++                    if run_ix == boundary.run_ix {
++                        position += boundary.glyph_ix;
++                        break;
++                    }
++                    position += run.glyphs.len();
++                }
++                position
++            };
++            let end = start
++                + glyphs[start..]
++                    .iter()
++                    .take_while(|glyph| glyph.position.x < edge[1])
++                    .count();
++            let span = &glyphs[start..end.max(start + 1).min(glyphs.len())];
++            let lo = span.iter().map(|glyph| glyph.index).min().unwrap_or(0);
++            let hi = span.iter().map(|glyph| glyph.index).max().unwrap_or(0);
++            rows.push((lo, hi, f32::from(edge[1] - edge[0])));
++        }
++        rows
++    }
++
++    /// A cut at `at` is safe when it does not fall inside a word.
++    fn cuts_a_word(text: &str, at: usize) -> bool {
++        at != 0 && at < text.len() && text.as_bytes()[at - 1] != b' ' && text.as_bytes()[at] != b' '
++    }
++
++    #[test]
++    fn test_rtl_wrap_breaks_at_word_boundaries() {
++        // A Persian-shaped paragraph laid out right-to-left must never split a
++        // word across two rows, no matter where the wrap lands.
++        let text = "aa bb cc dd ee ff";
++        let layout = make_visual_rtl_paragraph(text, 10.);
++        let rows = wrap_rows(&layout, text, 55.);
++
++        assert!(rows.len() > 1, "the paragraph must wrap at 55px");
++        for (lo, hi, _) in &rows {
++            assert!(
++                !cuts_a_word(text, *lo),
++                "row starts inside a word at byte {lo}: {:?}",
++                &text[..*lo]
++            );
++            assert!(
++                !cuts_a_word(text, hi + 1),
++                "row ends inside a word at byte {}: {:?}",
++                hi + 1,
++                &text[..hi + 1]
++            );
++        }
++    }
++
++    #[test]
++    fn test_rtl_wrap_fills_from_the_logical_head() {
++        // Rows are filled from the logical head (the right edge). The head row
++        // must therefore be as full as any other row, and the leftover short
++        // row must land at the logical tail — the bottom of the block — not on
++        // top of it. This is the regression that made the first line of a
++        // Persian paragraph nearly empty.
++        let text = "aa bb cc dd ee ff";
++        let layout = make_visual_rtl_paragraph(text, 10.);
++        let rows = wrap_rows(&layout, text, 55.);
++
++        assert_eq!(rows.len(), 3, "expected three rows, got {rows:?}");
++        let widths: Vec<f32> = rows.iter().map(|(_, _, width)| *width).collect();
++        // Paint order is ascending x, i.e. right to left for this paragraph:
++        // the last entry is the logical head.
++        assert!(
++            widths[2] >= widths[1] && widths[0] <= widths[1],
++            "rows are not filled from the logical head: {widths:?}"
++        );
++    }
++
++    #[test]
++    fn test_ltr_wrap_order_is_unchanged() {
++        // The LTR control: boundaries ascend with the glyph vector and the
++        // first row is the widest.
++        let text = "aa bb cc dd ee ff";
++        let mut glyphs = Vec::new();
++        for (ix, _) in text.char_indices() {
++            glyphs.push(glyph_at(ix as f32 * 10., ix));
++        }
++        let mut layout = make_layout(glyphs);
++        layout.width = px(text.len() as f32 * 10.);
++        layout.len = text.len();
++
++        let mut scratch = WrapScratch {
++            glyph_indices: FxHashSet::default(),
++            break_indices: Vec::new(),
++        };
++        let boundaries = layout.compute_wrap_boundaries(text, px(55.), None, &mut scratch);
++        assert!(!boundaries.is_empty());
++        assert!(
++            boundaries.windows(2).all(|w| w[0].run_ix < w[1].run_ix
++                || (w[0].run_ix == w[1].run_ix && w[0].glyph_ix < w[1].glyph_ix)),
++            "LTR boundaries must stay in paint order"
++        );
++        assert!(
++            boundaries[0].glyph_ix < text.len() / 2,
++            "the first LTR row must start near the logical head"
++        );
++    }
++
++    #[test]
++    fn test_rtl_index_for_x_outside_line_maps_to_logical_edges() {
++        // A right-aligned RTL row has its logical end at the LEFT edge and its
++        // logical start at the RIGHT edge. `index_for_x` must mirror its
++        // outside-line clamps; otherwise clicking the blank left area of a
++        // Persian paragraph sends the caret to index 0 (the first characters)
++        // instead of the paragraph end.
++        let rtl = make_wrapped_rtl();
++        let layout = &rtl.unwrapped_layout;
++        // Left of the line: `None` means "past the end" -> caller uses `len`.
++        assert_eq!(layout.index_for_x(px(-1.)), None);
++        // Right of the line: the logical start.
++        assert_eq!(layout.index_for_x(px(101.)), Some(0));
++
++        // LTR keeps the legacy clamps exactly.
++        let ltr = make_wrapped_ltr();
++        assert_eq!(ltr.unwrapped_layout.index_for_x(px(-1.)), Some(0));
++        assert_eq!(ltr.unwrapped_layout.index_for_x(px(101.)), None);
++    }
+ }
+diff --git a/crates/gpui/src/text_system/line_wrapper.rs b/crates/gpui/src/text_system/line_wrapper.rs
+index fea2c79..66cdcd7 100644
+--- a/crates/gpui/src/text_system/line_wrapper.rs
++++ b/crates/gpui/src/text_system/line_wrapper.rs
+@@ -35,6 +35,21 @@ pub struct LineWrapper {
+     text_buffer: String,
+ }
+ 
++/// ZED-RTL: true when `text` holds at least one strongly RTL character.
++fn text_contains_rtl(text: &str) -> bool {
++    text.chars().any(|c| {
++        matches!(c,
++            '\u{0590}'..='\u{08FF}'
++            | '\u{FB50}'..='\u{FDFF}'
++            | '\u{FE70}'..='\u{FEFF}'
++            | '\u{200F}'
++            | '\u{202B}'
++            | '\u{202E}'
++            | '\u{2066}'..='\u{2069}'
++        )
++    })
++}
++
+ /// Cached character widths for one font and size.
+ pub(crate) struct CharWidthCache {
+     ascii: [Option<Pixels>; 128],
+@@ -111,6 +126,15 @@ impl LineWrapper {
+             .grapheme_indices(true)
+             .map(|(index, _)| index)
+             .peekable();
++        // ZED-RTL: Arabic-script letters are shaped by their neighbours, so
++        // summing per-character widths overstates Persian by ~35%. When the
++        // line holds RTL text, measure the clusters of one shaped layout
++        // instead; LTR lines keep the cached per-character path.
++        let shaped_widths = if text.contains('\n') || !text_contains_rtl(text) {
++            None
++        } else {
++            Some(text_system.cluster_widths(text.as_str(), *font_size, *font_id))
++        };
+         let mut width_for_char = move |character| {
+             width_for_char(char_widths, character, text_system, *font_id, *font_size)
+         };
+@@ -150,7 +174,13 @@ impl LineWrapper {
+                             first_non_whitespace_ix = Some(ix);
+                         }
+ 
+-                        width_for_char(c)
++                        match &shaped_widths {
++                            Some(widths) => widths
++                                .get(&ix)
++                                .copied()
++                                .unwrap_or_else(|| width_for_char(c)),
++                            None => width_for_char(c),
++                        }
+                     }
+                     WrapBoundaryCandidate::Element {
+                         width: element_width,
+@@ -542,6 +572,11 @@ impl LineWrapper {
+     }
+ 
+     /// The byte offsets in `text` at which a line break is allowed.
++    ///
++    /// ZED-RTL: the ICU segmenter (UAX #14) natively gives Persian/Arabic/
++    /// Hebrew correct word-boundary breaks — break opportunities occur at
++    /// spaces, and ZWNJ (نیم‌فاصله) glues to the preceding letter so joined
++    /// words like «می‌توانم» are never split mid-word.
+     pub(crate) fn break_indices(text: &str) -> impl Iterator<Item = usize> {
+         icu_segmenter::LineSegmenter::new_for_non_complex_scripts(Default::default())
+             .segment_str(text)
+@@ -1395,6 +1430,36 @@ mod tests {
+         perform_test("abcdefgh…", &[4, 4, 4], &[4, 4, 3]);
+     }
+ 
++    #[test]
++    fn test_rtl_break_indices() {
++        // ZED-RTL: the ICU segmenter (UAX #14) replaced Zed's custom
++        // `is_word_char` wrapper in v1.29. For Persian/Arabic/Hebrew it must
++        // offer breaks only at spaces - ZWNJ (U+200C, the Persian
++        // half-space) glues to the preceding letter (class CM, LB9), so
++        // joined words are never split mid-word, and RTL letters are never
++        // broken CJK-style.
++        // Case list: "سلام دنیا", "می\u{200c}توانم کمکتان کنم",
++        // "English mixed با فارسی mixed", "שלום עליכם" (written as unicode
++        // escapes so this patch stays byte-stable across editors).
++        for text in [
++            "\u{0633}\u{0644}\u{0627}\u{0645} \u{062f}\u{0646}\u{06cc}\u{0627}",
++            "\u{0645}\u{06CC}\u{200C}\u{062A}\u{0648}\u{0627}\u{0646}\u{0645} \u{06A9}\u{0645}\u{06A9}\u{062A}\u{0627}\u{0646} \u{06A9}\u{0646}\u{0645}",
++            "English mixed \u{0628}\u{0627} \u{0641}\u{0627}\u{0631}\u{0633}\u{06CC} mixed",
++            "\u{05e9}\u{05dc}\u{05d5}\u{05dd} \u{05e2}\u{05dc}\u{05d9}\u{05db}\u{05dd}",
++        ] {
++            let text_len = text.len();
++            // Skip the trivial start-of-text (byte 0) and end-of-text
++            // boundaries the segmenter always reports.
++            for ix in LineWrapper::break_indices(text).filter(|ix| *ix > 0 && *ix < text_len) {
++                assert!(
++                    text[..ix].ends_with(' '),
++                    "unexpected break inside a word at byte {ix} in {text:?}: cut point {:?}",
++                    &text[..ix]
++                );
++            }
++        }
++    }
++
+     // For compatibility with the test macro
+     #[cfg(target_os = "macos")]
+     use crate as gpui;

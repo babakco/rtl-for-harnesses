@@ -1,0 +1,165 @@
+/* ============================================================================
+   QwenWork-RTL — Vazirmatn + Persian-aware RTL
+   ----------------------------------------------------------------------------
+   1) فونت وزیرمتن روی همه‌ی متن‌های نمایش‌داده‌شده و تایپ‌شده.
+   2) هر پاراگراف/بلوکی که حتی یک حرف فارسی داشته باشد راست‌چین می‌شود،
+      حتی اگر با کاراکتر یا علامت انگلیسی شروع شده باشد.
+   استثناها: کد (pre/code)، فرمول، ترمینال، آیکون‌ها.
+   ========================================================================= */
+
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("./assets/vazirmatn-regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("./assets/vazirmatn-medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("./assets/vazirmatn-bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ---- ۱) فونت وزیرمتن ----------------------------------------------------
+   نکته: برنامه با شورت‌هند `font:` و `!important` روی
+   :root[data-font-size=…] فونت را ست می‌کند (specificity = 0,3,0).
+   پس اینجا با :root:root:root (0,4,0) رو‌کم می‌کنیم تا وزیرمتن برنده شود. */
+:root:root:root .qwen-rtl-font,
+:root:root:root .qwen-rtl-font :is(p, li, h1, h2, h3, h4, h5, h6, blockquote,
+    td, th, dt, dd, label, a, strong, em, small, option, button, textarea,
+    input, span:not([class*="icon"]):not([class*="Icon"]):not([class*="codicon"])),
+:root:root:root [data-conversation-user-text].qwen-rtl-font,
+:root:root:root [data-part-type="text"].qwen-rtl-font,
+:root:root:root .markdown-body.qwen-rtl-font,
+:root:root:root .chat-input-editor-text.qwen-rtl-font,
+:root:root:root .qwen-rtl-input,
+:root:root:root .chat-input-editor-text.qwen-rtl-input {
+  font-family: "Vazirmatn", "IRANSans", "Segoe UI", Tahoma, sans-serif !important;
+}
+
+/* کد، فرمول و آیکون‌ها همیشه فونت خودشان را نگه می‌دارند */
+:root:root:root .qwen-rtl-font :is(pre, code, kbd, samp, tt),
+:root:root:root .qwen-rtl-font :is(.katex, .katex *),
+:root:root:root .qwen-rtl-font :is(.cm-md-code, .cm-md-code *, .cm-md-indented-code,
+    .cm-md-formula, .cm-md-mermaid, .cm-md-language, .cm-md-metadata,
+    .cm-md-metadata *, .cm-md-fence-toolbar, .cm-md-code-actions),
+:root:root:root .qwen-rtl-input :is(pre, code) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+    "Liberation Mono", monospace !important;
+}
+
+/* ---- ۲) بلوک فارسی: راست‌چین کامل --------------------------------------- */
+.qwen-rtl-fa {
+  direction: rtl !important;
+  text-align: right !important;
+  unicode-bidi: embed !important;
+  line-height: 1.95 !important;
+  letter-spacing: 0 !important;
+}
+
+/* لیست‌ها: بولت/شماره سمت راست */
+ul:has(> li.qwen-rtl-fa),
+ol:has(> li.qwen-rtl-fa) {
+  direction: rtl !important;
+  text-align: right !important;
+}
+
+/* آینه‌کردن حاشیه‌های فیزیکی لیست و نقل‌قول */
+.markdown-body[dir="rtl"] :is(ul, ol),
+[data-conversation-user-text][dir="rtl"] :is(ul, ol),
+[data-slot="choice-group"][dir="rtl"] :is(ul, ol) {
+  margin-left: 0 !important;
+  margin-right: 1.5rem !important;
+}
+.markdown-body blockquote.qwen-rtl-fa,
+[data-conversation-user-text] blockquote.qwen-rtl-fa {
+  padding-left: 0 !important;
+  padding-right: 1.5rem !important;
+  border-left: none !important;
+  border-right: 2px solid currentColor !important;
+}
+
+/* ---- ۳) کد داخل متن فارسی همیشه LTR ------------------------------------ */
+.qwen-rtl-fa :is(pre, code, kbd, samp, tt),
+pre.qwen-rtl-fa,
+code.qwen-rtl-fa {
+  direction: ltr !important;
+  text-align: left !important;
+  unicode-bidi: isolate !important;
+  line-height: 1.6 !important;
+}
+
+/* ---- ۴) کامپوزر (ورودی تایپ) ------------------------------------------- */
+.qwen-rtl-input,
+.chat-input-editor-text.qwen-rtl-input {
+  direction: rtl !important;
+  text-align: right !important;
+  unicode-bidi: embed !important;
+  line-height: 1.95 !important;
+}
+
+/* منشن/چیپ فایل داخل ورودی RTL باید LTR بماند */
+.qwen-rtl-input :is([data-editor-inline-token], [data-editor-link]) {
+  direction: ltr !important;
+  unicode-bidi: isolate !important;
+  text-align: left !important;
+}
+
+/* ---- ۵) نمایش فایل (CodeMirror) ----------------------------------------
+   کانتینر پایدار React علامت می‌خورد؛ CodeMirror هر تغییر داخل .cm-content
+   را برمی‌گرداند، پس همه‌ی قواعد از همین کانتینر اعمال می‌شود. */
+.qwen-rtl-file .cm-content {
+  direction: rtl !important;
+  text-align: right !important;
+}
+.qwen-rtl-file .cm-line {
+  direction: rtl !important;
+  text-align: right !important;
+  line-height: 1.95 !important;
+  letter-spacing: 0 !important;
+  padding-right: 8px !important;
+  padding-left: 16px !important;
+}
+.qwen-rtl-file .cm-line[class*="cm-md-heading"] {
+  font-weight: 600 !important;
+  line-height: 1.8 !important;
+}
+/* نقل‌قول: لبه سمت راست */
+.qwen-rtl-file .cm-line[class*="cm-md-quote"] {
+  border-left: none !important;
+  border-right: 2px solid currentColor !important;
+  padding-left: 0 !important;
+  padding-right: 16px !important;
+  font-style: italic !important;
+}
+/* بلوک‌های کد در فایل همیشه LTR و تک‌عرض */
+.qwen-rtl-file .cm-line:is([class*="cm-md-code"], [class*="cm-md-indented-code"]),
+.qwen-rtl-file :is(.cm-md-code, .cm-md-code *, .cm-md-indented-code,
+    .cm-md-formula, .cm-md-mermaid, .cm-md-language, .cm-md-metadata,
+    .cm-md-metadata *, .cm-md-fence-toolbar, .cm-md-code-actions) {
+  direction: ltr !important;
+  unicode-bidi: isolate !important;
+  text-align: left !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+    "Liberation Mono", monospace !important;
+  line-height: 1.6 !important;
+}
+/* لینک و تصویر داخل متن فارسی: LTR ایزوله */
+.qwen-rtl-file :is(.cm-md-link, .cm-md-image, .cm-md-image-content) {
+  direction: ltr !important;
+  unicode-bidi: isolate !important;
+  text-align: left !important;
+}
+/* جدول‌های markdown در فایل */
+.qwen-rtl-file :is(.cm-md-table-header, .cm-md-table-cell) {
+  text-align: right !important;
+}

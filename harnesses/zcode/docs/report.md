@@ -1,27 +1,106 @@
 # Work report — ZCode RTL patch
 
+> **4.1.2 (2026-12-03):** resolvers were renamed again (`Qv`/`iv`/`nh`/`oi`,
+> CLI join `ot` → `it`) and the data chunk became
+> `out/main/chunk-TQ7RO2B7.js`. The important find is a new *early bootstrap*:
+> before `userData` exists the main process reads `$HOME/.zcode/v2/setting.json`
+> for a `dataBaseDir` and applies it with `setDataBaseDir`, which wins over the
+> baked fallback; it also reads the locale and Chromium hardware-acceleration
+> flag there. `src/isolate.mjs` now anchors the settingService resolver on its
+> `ZCODE_DESKTOP_HOME_DIR` slot, the plugin/AGENTS resolvers on their stable
+> plain-`$HOME` shape plus their `i(fn,"…")` semantic name, and the joins on call
+> shape with the alias captured; replacements preserve the matched names. Three
+> bootstrap readers were added, so isolation is **12 anchors**. All six copies
+> rebuilt from the pristine 4.1.2 bundle and verified (**18/18** shared,
+> **22/22** each isolated). A live launch of `ZCode-RTL-1` (4.1.2) through the
+> DevTools port proved the payload: Persian blocks computed `direction: rtl`,
+> `text-align: right` and `Vazirmatn`, while `<pre>` stayed `ltr` and carried
+> `data-zcode-rtl-force-ltr`. Launch it from Finder/`open`, **not** from a shell
+> that has `ELECTRON_RUN_AS_NODE` set, or Electron runs as Node and exits.
+>
+> **Rebuild notes.** **3.18.2 (2026-11-13):** the main-process chunk moved to
+> `out/main/chunk-5SVAX2QO.js`, the resolvers became named functions
+> (`getDataBaseDir`, `resolveUserHomeDir`, `resolveAgentUserInstructionsHomeDir`,
+> `resolveZcodeHome`, `getZCodeCliDir`, `getCuaHelperRunDir`), the userData
+> fallback moved to `fn`, and the deep-link registrar became `uR`.
+> `src/isolate.mjs` was updated to nine anchors (the original eight plus the
+> Computer-Use run dir). All six copies rebuilt and verified (**18/18** shared,
+> **22/22** each isolated).
+>
+> **3.19.1 (2026-11-22):** the data chunk moved again
+> (`out/main/chunk-2BVCDB7Q.js`), and every resolver identifier changed
+> (`Vv`, `tv`, `Qg`, `ri`, `os`, `AR`, `mo`, `dP`). `src/isolate.mjs` now finds
+> the data chunk by its stable `setDataBaseDir` /
+> `ZCODE_WINDOWS_APP_INSTALL_DIR` signature (`resolveDataChunk`) instead of a
+> hardcoded hash, and anchors the base dir on the `ZCODE_DATA_BASE_DIR` fallback
+> and the app name on the `ZCODE_DESKTOP_APPLICATION_NAME` override, which are
+> more stable than the minified variables. All six copies rebuilt and verified
+> (**18/18** shared, **22/22** each isolated).
+>
+> **4.0.0 (2026-11-23):** the first major bump. The CLI and Computer-Use helpers
+> were renamed (`os` kept, `AR` → `xR`) and the home call became
+> `ot(kR(),…)`, where `kR` is now the *un-minified* `import{homedir as kR}from"node:os"`.
+> Anchoring on those names would break on every release, so those two edits now
+> anchor on the call **shape** (`ot(<fn>(),".zcode","cli")`) as a regex;
+> `planIsolation` counts and replaces through `countOccurrences` / `replaceOnce`,
+> so even a regex anchor must still match exactly once. The five data-chunk
+> anchors, the app-name fallback and the scheme literal all matched unchanged.
+> New in 4.0.0: `.zcode/server` (remote-agent runtime: a node binary plus agent
+> bundles, built from the literal `$HOME/.zcode/server` inside shell wrappers).
+> It is deliberately **not** isolated — it holds downloaded runtimes and code,
+> never an account, and its path is consumed as `ZCODE_SERVER_RUNTIME_ROOT`.
+> All six copies rebuilt from the pristine 4.0.0 bundle and verified
+> (**18/18** shared, **22/22** each isolated); each copy reports `ver=4.0.0` with
+> its own bundle id and `zcode-rtl[-N]` scheme, and a live launch of
+> `ZCode-RTL-1` used `…/Application Support/ZCode-RTL-1` for userData and crash
+> reports. `npm test` also needed `node --test test/*.test.mjs` instead of
+> `node --test test/`, which Node 24 no longer resolves as a directory.
+>
+> The sections below describe the original 3.17.2 work and remain accurate for
+> that release.
+
 ## 1. Objective
 
-Produce a repeatable patch that turns the installed **`ZCode.app`** (v3.14.4,
-`dev.zcode.app`, Electron) into a Persian-friendly copy named
-**`ZCode-RTL.app`**, such that:
+Produce a repeatable patch that turns the installed **`ZCode.app`** (v3.17.2,
+`dev.zcode.app`, Electron) into a family of Persian-friendly copies, such that:
 
-1. the copy is generated *from* the original and the original is never modified;
+1. every copy is generated *from* the original and the original is never modified;
 2. in the **user's typing area** and the **model's answer area** the font is
    **Vazirmatn** and text reads **RTL**;
-3. re-running after a ZCode update regenerates the copy from the fresh original
-   (idempotent);
-4. the patch, its structure and everything learned are documented here.
+3. `ZCode-RTL` reads the original's profile, while **`ZCode-RTL-1 … -5`** each own
+   an independent profile and account and can all run **simultaneously**;
+4. each copy installs as its own app in `/Applications`;
+5. re-running one command after a ZCode update regenerates **all** copies from the
+   fresh original (idempotent);
+6. the patch, its structure and everything learned are documented here.
+
+### Result on ZCode 3.17.2
+
+| app | bundle id | scheme | profile |
+| --- | --- | --- | --- |
+| `ZCode-RTL` | `dev.zcode.app.rtl` | `zcode-rtl` | the original's |
+| `ZCode-RTL-1` | `dev.zcode.app.rtl.1` | `zcode-rtl-1` | `Application Support/ZCode-RTL-1` |
+| `ZCode-RTL-2` | `dev.zcode.app.rtl.2` | `zcode-rtl-2` | `Application Support/ZCode-RTL-2` |
+| `ZCode-RTL-3` | `dev.zcode.app.rtl.3` | `zcode-rtl-3` | `Application Support/ZCode-RTL-3` |
+| `ZCode-RTL-4` | `dev.zcode.app.rtl.4` | `zcode-rtl-4` | `Application Support/ZCode-RTL-4` |
+| `ZCode-RTL-5` | `dev.zcode.app.rtl.5` | `zcode-rtl-5` | `Application Support/ZCode-RTL-5` |
+
+Verification: 18/18 checks on the shared copy, 22/22 on each isolated copy (the
+extra four are the isolation assertions). All five isolated copies confirmed
+running at the same time, each holding its own profile open.
 
 ## 2. Findings (the reconnaissance that shaped the design)
 
 | fact | value |
 | --- | --- |
 | app kind | Electron bundle, `Contents/Resources/app.asar` |
-| archive size | 326,914,570 bytes; 27,060 packed entries (+3 unpacked) |
-| header framing | `JSON_START = 16`; `jsonLen = 7,087,290`; `dataStart = 7,087,308` |
-| source version | `CFBundleShortVersionString 3.14.4`, `CFBundleVersion 3.14.4.7912` |
-| renderer documents | `out/renderer/{index,resource-manager,cua-permission-panel}.html`, **no CSP** in any |
+| archive size | 373,681,403 bytes; 31,826 packed entries |
+| header framing | `JSON_START = 16`; `jsonLen = 8,328,585`; `dataStart = 8,328,604` |
+| source version | `CFBundleShortVersionString 3.17.2` |
+| renderer documents | `out/renderer/{index,resource-manager,cua-permission-panel,plugin-sandbox}.html`, **no CSP** in any |
+| profile resolvers | several independent ones, all rooted at `$HOME` — see [profile-isolation.md](profile-isolation.md) |
+| userData | `appData/<cn>`, `cn = "ZCode"`; carries cookies, session and the single-instance lock |
+| deep-link | scheme `zcode`, **hardcoded in code**, not read from `Info.plist` |
 | font plumbing | CSS variables `--font-sans` → `--default-font-family`; `--font-mono` for code |
 | entitlement set | `allow-jit`, `allow-unsigned-executable-memory`, `disable-library-validation`, `allow-dyld-environment-variables` |
 | deep-link | scheme `zcode` |
@@ -167,6 +246,7 @@ Open follow-ups, none blocking:
 - No automated test drives the real app's UI; verification of the running app is
   process-level plus the payload harness. A CDP-based smoke test would close
   that gap if the app exposed a debug port.
+
 ---
 
-توسعه‌دهنده: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)
+Developer: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)

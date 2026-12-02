@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>DeepAI Code RTL — fixture</title>
+    <!-- همان CSS و JS واقعی پچ، برای آزمون چشمی منطق -->
+    <link rel="stylesheet" href="../assets/rtl.css?v=3" />
+    <style>
+      /* شبیه‌سازی حداقلی استایل خود اپ (فقط همان چیزهایی که به RTL مربوط است) */
+      :root {
+        --font-sans: "Atkinson Hyperlegible Next", -apple-system, sans-serif;
+        --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+        --contrast-border: #d4d4d4;
+        --contrast-muted-foreground: #737373;
+        --code-background: #f5f5f5;
+        --code-foreground: #262626;
+        --muted: #f5f5f5;
+        --list-gutter: 1.25rem;
+      }
+      body {
+        font-family: var(--font-sans);
+        margin: 0;
+        padding: 24px;
+        color: #262626;
+        background: #fff;
+      }
+      section {
+        border-bottom: 1px solid #eee;
+        padding-bottom: 16px;
+        margin-bottom: 16px;
+      }
+      h2 {
+        font: 600 12px var(--font-sans);
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #999;
+        margin: 0 0 10px;
+      }
+      .chat-markdown {
+        font-size: 14px;
+        line-height: 1.75;
+        max-width: 720px;
+      }
+      .chat-markdown p,
+      .chat-markdown ul,
+      .chat-markdown ol,
+      .chat-markdown blockquote,
+      .chat-markdown pre {
+        margin: 0.65rem 0;
+      }
+      .chat-markdown ul {
+        padding-left: 1.25rem;
+        list-style-type: disc;
+      }
+      .chat-markdown ol {
+        padding-left: 1.25rem;
+        list-style-type: decimal;
+      }
+      .chat-markdown blockquote {
+        border-left: 2px solid var(--contrast-border);
+        color: var(--contrast-muted-foreground);
+        padding-left: 0.8rem;
+      }
+      .chat-markdown pre {
+        border: 1px solid var(--contrast-border);
+        background: var(--muted);
+        border-radius: 0.75rem;
+        padding: 0.8rem 0.9rem;
+        overflow-x: auto;
+      }
+      .chat-markdown :not(pre) > code {
+        border: 1px solid var(--contrast-border);
+        background: var(--muted);
+        border-radius: 0.375rem;
+        padding: 0.1rem 0.35rem;
+        font-size: 0.8125rem;
+      }
+      .composer-tiptap {
+        border: 1px solid #ddd;
+        border-radius: 12px;
+        padding: 12px;
+        max-width: 720px;
+        font-size: 14px;
+      }
+      .composer-tiptap p {
+        margin: 0.4rem 0;
+      }
+      textarea {
+        width: 100%;
+        max-width: 700px;
+        min-height: 70px;
+        border: 1px solid #ddd;
+        border-radius: 10px;
+        padding: 10px;
+        font-size: 14px;
+      }
+      .menu {
+        max-width: 320px;
+        border: 1px solid #e5e5e5;
+        border-radius: 10px;
+        padding: 6px;
+      }
+      .menu-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 10px;
+        border-radius: 6px;
+      }
+      .menu-item:hover {
+        background: #f5f5f5;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #6366f1;
+        flex: none;
+      }
+      table {
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      td,
+      th {
+        border: 1px solid #e5e5e5;
+        padding: 6px 10px;
+      }
+      .shiki {
+        background: #f5f5f5;
+        padding: 12px;
+        border-radius: 8px;
+        overflow-x: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <h2>۱ — پاراگراف فارسی خالص (باید RTL شود)</h2>
+    <div class="chat-markdown" data-message-content>
+      <p>این یک پاسخ نمونهٔ فارسی است که باید از راست به چپ نمایش داده شود.</p>
+    </div>
+
+    <h2>۲ — پاراگرافی که با انگلیسی و علائم شروع می‌شود (باید RTL شود)</h2>
+    <div class="chat-markdown" data-message-content>
+      <p>Use this: دستور زیر را در ترمینال اجرا کنید.</p>
+      <p>1) مرحلهٔ اول — فایل را باز کنید.</p>
+    </div>
+
+    <h2>۳ — پاراگراف انگلیسی خالص (باید LTR بماند)</h2>
+    <div class="chat-markdown" data-message-content>
+      <p>This paragraph is entirely English and must stay left-to-right.</p>
+      <p>Run <code>npm install</code> first.</p>
+    </div>
+
+    <h2>۴ — کد بلوکی با کامنت فارسی (باید LTR بماند)</h2>
+    <div class="chat-markdown" data-message-content>
+      <div class="chat-markdown-codeblock">
+        <div class="chat-markdown-shiki">
+          <pre class="shiki"><code><span>// این کامنت فارسی است</span>
+const x = 1;
+if (x &gt; 0) { console.log("سلام"); }</code></pre>
+        </div>
+      </div>
+    </div>
+
+    <h2>۵ — لیست و نقل‌قول فارسی</h2>
+    <div class="chat-markdown" data-message-content>
+      <ul>
+        <li>مورد اول لیست</li>
+        <li>مورد دوم با <code>inline code</code> داخلش</li>
+      </ul>
+      <ol>
+        <li>گام یک</li>
+        <li>گام دو</li>
+      </ol>
+      <blockquote>این یک نقل‌قول فارسی است که حاشیهٔ آن باید سمت راست باشد.</blockquote>
+    </div>
+
+    <h2>۶ — پنجرهٔ تایپ (textarea) — شبیه‌سازی تایپ</h2>
+    <textarea id="ta" placeholder="Type here…"></textarea>
+
+    <h2>۷ — کامپوزر contenteditable (ProseMirror)</h2>
+    <div class="composer-tiptap">
+      <div class="ProseMirror" contenteditable="true">
+        <p>در این پنجره هم باید راست‌چین شود.</p>
+        <p>And this line stays LTR.</p>
+      </div>
+    </div>
+
+    <h2>۸ — منوی کشویی</h2>
+    <div class="menu" role="menu">
+      <div class="menu-item" role="menuitemradio"><span class="dot"></span><span>مدل پیش‌فرض — DeepAI</span></div>
+      <div class="menu-item" role="menuitemradio"><span class="dot"></span><span>خودکار</span></div>
+      <div class="menu-item" role="menuitem"><span class="dot"></span><span>Settings</span></div>
+    </div>
+
+    <h2>۹ — جدول فارسی</h2>
+    <div class="chat-markdown" data-message-content>
+      <div class="chat-markdown-table-container">
+        <table>
+          <tr><th>نام</th><th>مقدار</th></tr>
+          <tr><td>الف</td><td>۱۲۳</td></tr>
+          <tr><td>ب</td><td>456</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <h2>۱۰ — پیش‌نمایش فایل متنی (.txt) در pre</h2>
+    <pre id="plainpre">این یک فایل متنی ساده است، نه کد.</pre>
+
+    <script>
+      // شبیه‌سازی تایپ فارسی در textarea
+      const ta = document.getElementById("ta");
+      ta.value = "متن تایپ‌شده فارسی";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+
+      // شبیه‌سازی رسیدن تدریجی متن مدل (streaming)
+      setTimeout(() => {
+        const p = document.createElement("p");
+        p.textContent = "این پاراگراف بعد از mount اضافه می‌شود.";
+        document.querySelector(".chat-markdown").appendChild(p);
+      }, 600);
+    </script>
+    <script src="../assets/rtl.js?v=3"></script>
+  </body>
+</html>

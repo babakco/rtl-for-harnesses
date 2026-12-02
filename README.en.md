@@ -3,7 +3,7 @@
 Persian/Arabic RTL patches, the Vazirmatn font, and build/verify/restore tooling
 for macOS AI coding harnesses — in one reproducible, safety-first repository.
 
-This repository consolidates 15 independent projects under one structure
+This repository consolidates 23 independent projects under one structure
 without rewriting any tested RTL logic. Each harness stays self-contained, and a
 dependency-free CLI orchestrates builds and verification.
 
@@ -37,10 +37,22 @@ Repository: <https://github.com/babakco/rtl-for-harnesses>
 | [GitHub Copilot](harnesses/github-copilot/README.md) | `github-copilot` | `/Applications/GitHub Copilot.app` | `/Applications/GitHub Copilot.app` | `webkit-dylib` | shared |
 | [Claude Desktop](harnesses/claude-desktop/README.md) | `claude-desktop` | `/Applications/Claude.app` | `$HOME/Applications/Claude-RTL.app` | `electron-asar` | shared |
 | [Cursor](harnesses/cursor/README.md) | `cursor` | `/Applications/Cursor.app` | `/Applications/Cursor-RTL.app` | `electron-unpacked` | shared |
+| [AutoClaw](harnesses/autoclaw/README.md) | `autoclaw` | `/Applications/AutoClaw2.app` | `/Applications/AutoClaw-RTL.app` | `electron-unpacked` | shared |
+| [AWS Quick](harnesses/aws-quick/README.md) | `aws-quick` | `/Applications/Amazon Quick.app` | `/Applications/AWS Quick-RTL.app` | `electron-asar` | shared |
+| [Command Code](harnesses/command-code/README.md) | `command-code` | `/Applications/Command Code.app` | `/Applications/Command Code-RTL.app` | `electron-unpacked` | separate |
+| [DeepAI Code](harnesses/deepai-code/README.md) | `deepai-code` | `/Applications/DeepAI Code.app` | `/Applications/DeepAI Code RTL.app` | `electron-asar` | shared |
+| [Hermes](harnesses/hermes/README.md) | `hermes` | `/Applications/Hermes.app` | `/Applications/Hermes-RTL.app` | `electron-source` | shared |
+| [Perch Terminal](harnesses/perch-terminal/README.md) | `perch-terminal` | `/Applications/Perch Terminal.app` | `/Applications/Perch Terminal RTL.app` | `electron-asar` | shared |
+| [QwenWork](harnesses/qwenwork/README.md) | `qwenwork` | `/Applications/QwenWork.app` | `/Applications/QwenWork-RTL.app` | `electron-asar-surgical` | shared |
 
 Documented versions and the last verification are recorded in `manifest.json`
 and each harness README. Your installed version may be newer; run
 `./rtl-harness detect` to see the difference.
+
+The **Antigravity** harness also applies a region/eligibility bypass
+(`hasValidAuth=true` in `language_server`) and ships an optional proxy
+launcher; see [its README](harnesses/antigravity/README.md) for details and
+caveats.
 
 ## Requirements
 

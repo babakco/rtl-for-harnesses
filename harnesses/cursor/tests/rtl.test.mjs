@@ -2,17 +2,29 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 
 const harnessDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const require = createRequire(import.meta.url);
 
 const read = (name) => fs.readFileSync(path.join(harnessDir, name), "utf8");
 
+// rtl-fa.js یک اسکریپت مرورگری معمولی است که helperهایش را برای تست از طریق
+// module.exports هم در معرض قرار میدهد. آن را داخل یک پوشش CommonJS اجرا
+// میکنیم تا تست مستقل از `"type": "module"` در package.json والد بماند
+// (در آن حالت Node آن را ESM میخواند و namespace خالی برمیگرداند).
+function loadPayload(name) {
+  const source = fs.readFileSync(path.join(harnessDir, name), "utf8");
+  const module = { exports: {} };
+  const evaluate = new Function(
+    "module", "exports", "require", "console", "document", "window", source,
+  );
+  evaluate(module, module.exports, () => ({}), { log() {} }, undefined, undefined);
+  return module.exports;
+}
+
 test("detects Persian letters but not English-only or BOM-only text", () => {
-  const rtl = require(path.join(harnessDir, "rtl-fa.js"));
+  const rtl = loadPayload("rtl-fa.js");
 
   assert.equal(rtl.hasFA("سلام"), true);
   assert.equal(rtl.hasFA("hello"), false);

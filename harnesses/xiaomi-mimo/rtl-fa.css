@@ -1,6 +1,7 @@
 /* Xiaomi MiMo AI — RTL / Persian patch  (styles)
  * ---------------------------------------------------------------------------
- * v1.1.0  (injected as out/renderer/rtl-fa.css)
+ * v1.1.0  (injected as out/renderer/rtl-fa.css on legacy layouts;
+ *          inlined with data-URI fonts via insertCSS on runtime-seed.)
  *
  *  * `.mimo-rtl-fa`   -> a sentence / paragraph that contains Persian letters.
  *                        Forced RTL + Vazirmatn, even when the block begins

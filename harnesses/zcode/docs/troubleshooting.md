@@ -33,6 +33,91 @@ A future release moved the renderer. Run
 The document has no `</head>`. Inspect it with
 `node tools/inspect-asar.mjs --dump out/renderer/<file>.html`.
 
+## Isolation anchors
+
+**`isolation anchor matched 0× (expected 1) in out/main/chunk-XXXX.js`**
+A ZCode release reshaped one of the path resolvers. The build stopped on purpose:
+continuing would have produced a copy that silently shares the original's profile
+and account. Find the new shape and update `isolationEdits` in
+[`src/isolate.mjs`](../src/isolate.mjs):
+
+```bash
+# which main-process files exist now?
+node tools/inspect-asar.mjs /Applications/ZCode.app/Contents/Resources/app.asar \
+  --list --grep 'out/main'
+
+# find the resolver by its neighbours (the i(fn,"resolveUserHomeDir") call),
+# not by its minified name
+grep -o 'function Vv(){[^}]*}' <extracted chunk>
+```
+
+The chunk filename is a build hash, so it changes with every release.
+`resolveDataChunk()` now finds the data chunk by the stable `setDataBaseDir` /
+`ZCODE_WINDOWS_APP_INSTALL_DIR` signature; `CHUNK_DATA` is only a fallback.
+Update `CHUNK_ENTRY` only if the main entry moves. In 4.1.2 the data chunk is
+`out/main/chunk-TQ7RO2B7.js` and the resolvers carry semantic names such as
+`resolveUserHomeDir`, `resolveAgentUserInstructionsHomeDir` and `resolveZcodeHome`
+in their `i(fn,"…")` calls. 4.1.2 additionally reads
+`$HOME/.zcode/v2/setting.json` at module load for `dataBaseDir`, locale and the
+Chromium hardware-acceleration flag; those three bootstrap readers live in
+`index.js` and must be isolated too (see the `resolveBootstrap*` anchors).
+
+### Anchors that are regexes
+
+Most anchors are `RegExp` rather than literals, because the callee and the
+minified resolver names change every release — the CLI join was `ot(PR(),…)` in
+3.19.1, `ot(kR(),…)` in 4.0.0 and `it(Rk(),…)` in 4.1.2. They match the call
+*shape* and capture the current alias:
+
+```js
+/([A-Za-z_$][\w$]*)\([A-Za-z_$][\w$]*\(\),".zcode","cli"\)/          // getZCodeCliDir
+/([A-Za-z_$][\w$]*)\([A-Za-z_$][\w$]*\(\),".zcode","computer-use","run"\)/  // getCuaHelperRunDir
+```
+
+`replace` may be a function `(match, ...groups) => code`; it must re-emit the
+captured names, not a hardcoded old one.
+
+`planIsolation` counts with `countOccurrences` and applies with `replaceOnce`, so
+a regex anchor must still match **exactly once** — a reshaped call still fails the
+build instead of silently pointing a copy at `$HOME`. To widen an anchor, keep it
+narrow enough that it cannot also match the log/config joins next door
+(`Lo.join(".zcode","cli","log")`, `ot(s,"config.json")`).
+
+**`isolation anchor matched 2× (expected 1)`**
+The anchor is no longer unique. Widen it with more surrounding context so it
+identifies exactly one site.
+
+**An isolated copy still shows the original's account**
+Check the userData name was patched:
+
+```bash
+node -e 'import("./src/asar.mjs").then(async m=>{
+  const h=m.readAsar("/Applications/ZCode-RTL-3.app/Contents/Resources/app.asar");
+  const i=m.readEntry(h,"out/main/index.js").toString();
+  console.log(i.match(/ZCODE_DESKTOP_APPLICATION_NAME"\)\?\?("[^"]+")/)[1]);
+})'
+```
+
+It must be `"ZCode-RTL-3"`, not `"ZCode"` (3.19.1 inserts the copy name right
+after the `ZCODE_DESKTOP_APPLICATION_NAME` override, before the renamed fallback
+expression). If it is `"ZCode"`, the `mo` anchor did not apply — see the anchor
+errors above.
+
+**Two copies fight: launching the second just focuses the first**
+That is the single-instance lock, which is keyed off userData. It means both copies
+resolved the same userData folder, i.e. the `fn` edit is missing from one of them.
+Verify with `npm run verify <app>` — the
+*"isolated: userData folder is not the original"* check will fail.
+
+**`zcode://` links open the wrong copy**
+The scheme is a hardcoded literal in the code, not read from `Info.plist`, so it has
+to be patched too (edit 8). Confirm both agree:
+
+```bash
+/usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' \
+  /Applications/ZCode-RTL-3.app/Contents/Info.plist
+```
+
 ## The app will not launch
 
 **It closes immediately / no process after `open`**
@@ -58,7 +143,8 @@ signature instead. If a future release enables
 Quarantine: `xattr -cr /Applications/ZCode-RTL.app` (the patcher does this).
 
 **Two apps, wrong one opens from a link**
-The deep-link scheme should be `zcode-rtl` in the RTL copy. Check
+The deep-link scheme should be `zcode-rtl` for the shared copy and `zcode-rtl-N`
+for a numbered one. Check
 `/usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes' <app>/Contents/Info.plist`.
 
 ## The copy patches itself away after a while
@@ -111,14 +197,26 @@ observer needs to reach that root.
 ## Verification
 
 ```bash
-npm test                 # 9 unit tests
-npm run verify           # 16 checks against the installed bundle
-npm run patch:dry        # plan only, writes nothing
+npm test                 # unit tests, including the variant catalogue
+npm run verify           # checks against one installed bundle (18 shared / 22 isolated)
+npm run rebuild:dry      # plan every copy, writes nothing
+npm run patch:dry        # same, at the patcher level
 node bin/zcode-rtl-patch.mjs --inspect   # source facts + fuse state
 ```
 
 If `npm run verify` fails on *"Info.plist asar hash matches the archive header"*,
-the archive was modified after signing. Re-run `npm run patch`.
+the archive was modified after signing. Re-run `npm run rebuild`.
+
+## Rebuilding after an update
+
+```bash
+npm run rebuild
+```
+
+If a copy is missing from `/Applications` afterwards, the build failed for that
+copy — the verify pass names it. Nothing is installed for a copy that failed to
+sign, so a half-built app cannot be left behind.
+
 ---
 
-توسعه‌دهنده: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)
+Developer: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)

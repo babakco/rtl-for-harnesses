@@ -1,19 +1,25 @@
 #!/usr/bin/env node
 /**
- * zcode-rtl-patch — build `ZCode-RTL.app` from the installed `ZCode.app`.
+ * zcode-rtl-patch — build the RTL/Vazirmatn ZCode family from the installed `ZCode.app`.
  *
- * The RTL copy is always rebuilt from the pristine original, so running this
- * again after the original updates is all that is required: the source app is
- * never touched, and the output is a deterministic function of the source plus
- * the payload in this repository.
+ * Two kinds of copy, both rebuilt from the pristine original every time:
  *
- *   zcode-rtl-patch                  patch and install to /Applications
- *   zcode-rtl-patch --dry-run        report exactly what would change, write nothing
- *   zcode-rtl-patch --no-install     build into ./build and stop
- *   zcode-rtl-patch --inspect        dump the source archive's RTL-relevant facts
- *   zcode-rtl-patch --rebuild-font   regenerate the bundled Vazirmatn WOFF2 first
+ *   ZCode-RTL          RTL + Vazirmatn, reading the *original* ZCode profile.
+ *   ZCode-RTL-1 … -5   RTL + Vazirmatn, each owning its own profile, so each can
+ *                      be signed in to a different account and all can run at
+ *                      the same time without sharing a lock, a task index or a
+ *                      credentials file.
  *
- * Options: --source <app> --dest <app> --keep-stage
+ *   zcode-rtl-patch                       build and install the whole family
+ *   zcode-rtl-patch --variants shared     only ZCode-RTL
+ *   zcode-rtl-patch --variants isolated   only ZCode-RTL-1 … -5
+ *   zcode-rtl-patch --variants 2,4        only ZCode-RTL-2 and ZCode-RTL-4
+ *   zcode-rtl-patch --dry-run             report exactly what would change
+ *   zcode-rtl-patch --no-install          build into ./build and stop
+ *   zcode-rtl-patch --inspect             dump the source archive's RTL facts
+ *   zcode-rtl-patch --rebuild-font        regenerate the bundled Vazirmatn WOFF2
+ *
+ * Options: --source <app> --install-root <dir> --keep-stage
  */
 
 import fs from 'node:fs';
@@ -23,6 +29,8 @@ import { fileURLToPath } from 'node:url';
 
 import { readAsar, closeAsar, rewriteAsar, headerDigestFromJson } from '../src/asar.mjs';
 import { planEdits, RTL_CSS, RTL_JS, RTL_FONT, rendererDocuments } from '../src/patch-app.mjs';
+import { planIsolation, isIsolated, readIsolatedRoot, ISOLATION_MARKER } from '../src/isolate.mjs';
+import { DEFAULT_VARIANTS, describeVariant, selectVariants } from '../src/variants.mjs';
 import {
   copyBundle,
   hasCommand,
@@ -50,7 +58,8 @@ const c = {
 function parseArgs(argv) {
   const opts = {
     source: '/Applications/ZCode.app',
-    dest: '/Applications/ZCode-RTL.app',
+    installRoot: '/Applications',
+    variants: 'all',
     install: true,
     dryRun: false,
     inspect: false,
@@ -67,7 +76,8 @@ function parseArgs(argv) {
     };
     switch (arg) {
       case '--source': opts.source = path.resolve(next()); break;
-      case '--dest': opts.dest = path.resolve(next()); break;
+      case '--install-root': opts.installRoot = path.resolve(next()); break;
+      case '--variants': opts.variants = next(); break;
       case '--no-install': opts.install = false; break;
       case '--dry-run': opts.dryRun = true; opts.install = false; break;
       case '--inspect': opts.inspect = true; break;
@@ -131,7 +141,7 @@ function inspect(source, sourceAsar, fuse) {
   const handle = readAsar(sourceAsar);
   try {
     const docs = rendererDocuments(handle);
-    const facts = {
+    return {
       app: source,
       bundleId: readPlist(path.join(source, 'Contents', 'Info.plist'), 'CFBundleIdentifier'),
       version: readPlist(path.join(source, 'Contents', 'Info.plist'), 'CFBundleShortVersionString'),
@@ -146,6 +156,7 @@ function inspect(source, sourceAsar, fuse) {
       jsonLen: handle.jsonLen,
       dataStart: handle.dataStart,
       rendererDocuments: docs,
+      alreadyIsolated: isIsolated(handle),
       fuse: fuse && {
         version: fuse.version,
         count: fuse.length,
@@ -153,16 +164,145 @@ function inspect(source, sourceAsar, fuse) {
         asarIntegrityValidation: fuse.states[FUSE_ENABLE_ASAR_INTEGRITY] === '1',
       },
     };
-    return facts;
   } finally {
     closeAsar(handle);
   }
 }
 
+/**
+ * Build one copy from the pristine source into `dest`.
+ *
+ * Always a fresh copy of the source, so the result is a deterministic function of
+ * (source, payload, variant) and re-running after a ZCode update is the workflow.
+ */
+async function buildVariant({ variant, opts, sourceFacts, payload }) {
+  const { name, bundleId, scheme, stateRoot } = variant;
+  const destApp = opts.install ? variant.appPath : path.join(STAGE, `${name}.app`);
+
+  process.stdout.write('\n' + c.ok(`${name}`) + (variant.isolated ? c.dim('  (isolated profile)') : c.dim('  (shared profile)')) + '\n');
+
+  /* ── 1. copy the pristine bundle ───────────────────────────────────────── */
+  const stagedApp = path.join(STAGE, `${name}.app`);
+  copyBundle(opts.source, stagedApp);
+
+  /* ── 2. patch app.asar: RTL payload, then isolation ────────────────────── */
+  const stagedAsar = path.join(stagedApp, 'Contents', 'Resources', 'app.asar');
+  let handle = readAsar(stagedAsar);
+  let rtlPlan;
+  try {
+    rtlPlan = planEdits(handle, payload);
+  } finally {
+    closeAsar(handle);
+  }
+
+  const replace = new Map(rtlPlan.replace);
+  const add = new Map(rtlPlan.add);
+  let isolationApplied = [];
+
+  if (variant.isolated) {
+    handle = readAsar(stagedAsar);
+    let isoPlan;
+    try {
+      isoPlan = planIsolation(handle, stateRoot, scheme);
+    } finally {
+      closeAsar(handle);
+    }
+    /* Isolation rewrites main-process files the RTL pass never touches, so the
+       two maps cannot collide; assert it rather than assume it. */
+    for (const key of isoPlan.replace.keys()) {
+      if (replace.has(key)) throw new Error(`isolation and RTL both replace ${key}`);
+      replace.set(key, isoPlan.replace.get(key));
+    }
+    isolationApplied = isoPlan.applied;
+  }
+
+  if (replace.size === 0 && add.size === 0) {
+    throw new Error(`${name}: nothing to patch`);
+  }
+
+  const result = await rewriteAsar(stagedAsar, { replace, add });
+  process.stdout.write(
+    c.ok(
+      `  app.asar      : ${rtlPlan.changed.length} document(s), ${add.size} new asset(s)` +
+        (variant.isolated ? `, ${isolationApplied.length} isolation edit(s)` : ''),
+    ) + '\n',
+  );
+
+  /* ── 3. Info.plist ─────────────────────────────────────────────────────── */
+  const stagedInfo = path.join(stagedApp, 'Contents', 'Info.plist');
+  const resources = path.join(stagedApp, 'Contents', 'Resources');
+  setPlist(stagedInfo, 'CFBundleIdentifier', bundleId);
+  setPlist(stagedInfo, 'CFBundleName', name);
+  setPlist(stagedInfo, 'CFBundleDisplayName', name);
+  setPlist(stagedInfo, 'CFBundleURLTypes:0:CFBundleURLName', name);
+  setPlist(stagedInfo, 'CFBundleURLTypes:0:CFBundleURLSchemes:0', scheme);
+  setPlist(stagedInfo, 'ElectronAsarIntegrity:Resources/app.asar:algorithm', 'SHA256');
+  setPlist(stagedInfo, 'ElectronAsarIntegrity:Resources/app.asar:hash', result.headerDigest);
+  process.stdout.write(c.ok(`  Info.plist    : ${bundleId}, scheme ${scheme}`) + '\n');
+
+  /* ── 4. disable the self-updater ───────────────────────────────────────── */
+  const updateYml = path.join(resources, 'app-update.yml');
+  if (fs.existsSync(updateYml)) {
+    fs.rmSync(updateYml);
+    process.stdout.write(c.ok('  auto-update   : disabled') + '\n');
+  }
+
+  /* ── 5. rename Electron helpers to match the new bundle name ───────────── */
+  const renamed = renameHelpers(stagedApp, `${sourceFacts.name} Helper`, `${name} Helper`, bundleId);
+  process.stdout.write(
+    (renamed.length ? c.ok : c.warn)(
+      renamed.length ? `  helpers       : renamed ${renamed.length}` : '  helpers       : none found',
+    ) + '\n',
+  );
+
+  /* ── 6. ad-hoc re-sign ─────────────────────────────────────────────────── */
+  const signing = signBundle(stagedApp, opts.source, path.join(BUILD, 'entitlements.plist'));
+  process.stdout.write(
+    (signing.verified ? c.ok : c.warn)(
+      `  codesign      : ad-hoc${signing.verified ? ' + verified' : ` (verify: ${signing.warning})`}`,
+    ) + '\n',
+  );
+
+  /* ── 7. install ────────────────────────────────────────────────────────── */
+  if (opts.install) {
+    if (fs.existsSync(destApp)) {
+      try {
+        run('pkill', ['-f', `${destApp}/Contents/MacOS`]);
+      } catch {
+        /* nothing was running */
+      }
+      fs.rmSync(destApp, { recursive: true, force: true });
+    }
+    copyBundle(stagedApp, destApp);
+    process.stdout.write(c.ok(`  installed     : ${destApp}`) + '\n');
+    if (!opts.keepStage) fs.rmSync(stagedApp, { recursive: true, force: true });
+  }
+
+  return {
+    name,
+    isolated: variant.isolated,
+    bundleId,
+    scheme,
+    appPath: destApp,
+    stateRoot,
+    zcodeRoot: variant.zcodeRoot,
+    headerDigest: result.headerDigest,
+    documents: rtlPlan.changed,
+    assets: [RTL_CSS, RTL_JS, RTL_FONT],
+    isolation: isolationApplied,
+    helpers: renamed,
+    signed: signing.verified,
+    bytesIn: result.bytesIn,
+    bytesOut: result.bytesOut,
+  };
+}
+
 async function main(argv) {
   const opts = parseArgs(argv);
   if (opts.help) {
-    process.stdout.write(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('*/')[0].replace(/^#![^\n]*\n/, '') + '\n');
+    process.stdout.write(
+      fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('*/')[0].replace(/^#![^\n]*\n/, '') + '\n',
+    );
     return 0;
   }
 
@@ -174,8 +314,8 @@ async function main(argv) {
 
   const sourceName = readPlist(info, 'CFBundleName') || 'ZCode';
   const version = readPlist(info, 'CFBundleShortVersionString') || 'unknown';
-  const destName = path.basename(opts.dest, '.app');
-  const bundleId = `${readPlist(info, 'CFBundleIdentifier') || 'dev.zcode.app'}.rtl`;
+  const sourceBundleId = readPlist(info, 'CFBundleIdentifier') || 'dev.zcode.app';
+  const sourceScheme = readPlist(info, 'CFBundleURLTypes:0:CFBundleURLSchemes:0') || 'zcode';
   const fuse = readFuseWire(opts.source);
 
   if (opts.inspect) {
@@ -183,12 +323,21 @@ async function main(argv) {
     return 0;
   }
 
-  process.stdout.write(c.ok(`source          : ${opts.source} (${sourceName} ${version})`) + '\n');
-  process.stdout.write(c.ok(`destination     : ${opts.install ? opts.dest : `${STAGE}/${destName}.app (not installed)`}`) + '\n');
+  const selected = selectVariants(opts.variants, DEFAULT_VARIANTS);
+  const ctx = {
+    home: process.env.HOME || '',
+    sourceBundleId,
+    sourceScheme,
+    installRoot: opts.installRoot,
+  };
+  const variants = selected.map((v) => describeVariant(v, ctx));
+
+  process.stdout.write(c.ok(`source      : ${opts.source} (${sourceName} ${version})`) + '\n');
+  process.stdout.write(c.ok(`variants    : ${variants.map((v) => v.name).join(', ')}`) + '\n');
   if (fuse) {
     const enabled = fuse.states[FUSE_ENABLE_ASAR_INTEGRITY] === '1';
     process.stdout.write(
-      c.ok(`asar integrity  : fuse ${enabled ? 'ENABLED' : 'DISABLED'} (wire ${fuse.states})`) + '\n',
+      c.ok(`asar fuse   : integrity ${enabled ? 'ENABLED' : 'DISABLED'} (wire ${fuse.states})`) + '\n',
     );
   }
 
@@ -196,39 +345,37 @@ async function main(argv) {
   if (opts.rebuildFont && !opts.dryRun) {
     const font = rebuildFont();
     process.stdout.write(
-      font.rebuilt ? c.ok(`font            : rebuilt from ${font.from}`) : c.warn(`font            : ${font.reason}`),
+      font.rebuilt ? c.ok(`font        : rebuilt from ${font.from}`) : c.warn(`font        : ${font.reason}`),
     );
     process.stdout.write('\n');
     if (font.rebuilt) Object.assign(payload, readPayload());
   }
 
-  /* ── dry run: plan against the source archive, touch nothing ───────────── */
+  /* ── dry run: plan every variant against the source, touch nothing ─────── */
   if (opts.dryRun) {
-    const handle = readAsar(sourceAsar);
-    let plan;
-    try {
-      plan = planEdits(handle, payload);
-    } finally {
-      closeAsar(handle);
+    const report = { dryRun: true, source: sourceAsar, version, variants: [] };
+    for (const variant of variants) {
+      const handle = readAsar(sourceAsar);
+      let rtlPlan;
+      let isoPlan = null;
+      try {
+        rtlPlan = planEdits(handle, payload);
+        if (variant.isolated) isoPlan = planIsolation(handle, variant.stateRoot, variant.scheme);
+      } finally {
+        closeAsar(handle);
+      }
+      report.variants.push({
+        name: variant.name,
+        isolated: variant.isolated,
+        appPath: variant.appPath,
+        bundleId: variant.bundleId,
+        scheme: variant.scheme,
+        stateRoot: variant.stateRoot,
+        zcodeRoot: variant.zcodeRoot,
+        rtl: { replace: [...rtlPlan.replace.keys()], add: [...rtlPlan.add.keys()] },
+        isolation: isoPlan ? isoPlan.applied : [],
+      });
     }
-    const report = {
-      dryRun: true,
-      source: sourceAsar,
-      version,
-      changed: plan.changed,
-      alreadyPatched: plan.unchanged,
-      notes: plan.skipped,
-      replace: [...plan.replace.keys()],
-      add: [...plan.add.keys()],
-      bytes: [...plan.replace, ...plan.add].map(([p, b]) => ({ path: p, bytes: b.length })),
-      bundle: {
-        bundleId,
-        destName,
-        scheme: `${(readPlist(info, 'CFBundleURLTypes:0:CFBundleURLSchemes:0') || 'zcode')}-rtl`,
-        removeAppUpdateYml: fs.existsSync(path.join(opts.source, 'Contents', 'Resources', 'app-update.yml')),
-        renameHelpersTo: `${destName} Helper`,
-      },
-    };
     process.stdout.write(JSON.stringify(report, null, 2) + '\n');
     return 0;
   }
@@ -237,109 +384,39 @@ async function main(argv) {
     if (!hasCommand(command)) throw new Error(`required macOS command not found: ${command}`);
   }
 
-  /* ── 1. clean stage + copy the pristine bundle ─────────────────────────── */
   fs.rmSync(STAGE, { recursive: true, force: true });
-  const stagedApp = path.join(STAGE, `${destName}.app`);
-  process.stdout.write(c.ok(`copying bundle (~${Math.round(fs.statSync(sourceAsar).size / 1e6)} MB archive)`) + '\n');
-  copyBundle(opts.source, stagedApp);
+  fs.mkdirSync(STAGE, { recursive: true });
 
-  /* ── 2. patch the staged copy's app.asar ───────────────────────────────── */
-  const stagedAsar = path.join(stagedApp, 'Contents', 'Resources', 'app.asar');
-  const handle = readAsar(stagedAsar);
-  let plan;
-  try {
-    plan = planEdits(handle, payload);
-  } finally {
-    closeAsar(handle);
-  }
-  if (plan.changed.length === 0 && plan.add.size === 0) {
-    throw new Error('nothing to patch: every renderer document already carries the payload');
-  }
-  const result = await rewriteAsar(stagedAsar, { replace: plan.replace, add: plan.add });
-  process.stdout.write(
-    c.ok(
-      `app.asar        : ${plan.changed.length} document(s) + ${plan.add.size + plan.replace.size - plan.changed.length} asset(s)`,
-    ) +
-      `\n${c.dim(`    header sha256 ${result.headerDigest}`)}\n`,
-  );
-
-  /* ── 3. Info.plist ─────────────────────────────────────────────────────── */
-  const stagedInfo = path.join(stagedApp, 'Contents', 'Info.plist');
-  const resources = path.join(stagedApp, 'Contents', 'Resources');
-  const scheme = `${readPlist(info, 'CFBundleURLTypes:0:CFBundleURLSchemes:0') || 'zcode'}-rtl`;
-  setPlist(stagedInfo, 'CFBundleIdentifier', bundleId);
-  setPlist(stagedInfo, 'CFBundleName', destName);
-  setPlist(stagedInfo, 'CFBundleDisplayName', destName);
-  setPlist(stagedInfo, 'CFBundleURLTypes:0:CFBundleURLName', destName);
-  setPlist(stagedInfo, 'CFBundleURLTypes:0:CFBundleURLSchemes:0', scheme);
-  setPlist(stagedInfo, 'ElectronAsarIntegrity:Resources/app.asar:algorithm', 'SHA256');
-  setPlist(stagedInfo, 'ElectronAsarIntegrity:Resources/app.asar:hash', result.headerDigest);
-  process.stdout.write(c.ok(`Info.plist      : ${bundleId}, scheme ${scheme}`) + '\n');
-
-  /* ── 4. disable the self-updater ───────────────────────────────────────── */
-  const updateYml = path.join(resources, 'app-update.yml');
-  if (fs.existsSync(updateYml)) {
-    fs.rmSync(updateYml);
-    process.stdout.write(c.ok('auto-update     : disabled (removed app-update.yml)') + '\n');
+  const sourceFacts = { name: sourceName };
+  const built = [];
+  for (const variant of variants) {
+    built.push(await buildVariant({ variant, opts, sourceFacts, payload }));
   }
 
-  /* ── 5. rename Electron helpers to match the new bundle name ───────────── */
-  const renamed = renameHelpers(stagedApp, `${sourceName} Helper`, `${destName} Helper`, bundleId);
-  process.stdout.write(
-    renamed.length
-      ? c.ok(`helpers         : renamed ${renamed.length} (${renamed.join(', ')})`) + '\n'
-      : c.warn('helpers         : none found — is this still an Electron app?') + '\n',
-  );
-
-  /* ── 6. ad-hoc re-sign ─────────────────────────────────────────────────── */
-  const signing = signBundle(stagedApp, opts.source, path.join(BUILD, 'entitlements.plist'));
-  process.stdout.write(
-    (signing.verified ? c.ok : c.warn)(
-      `codesign        : ad-hoc signed${signing.verified ? ' and verified' : ` (verify: ${signing.warning})`}`,
-    ) + '\n',
-  );
-
-  /* ── 7. install ────────────────────────────────────────────────────────── */
-  if (opts.install) {
-    if (fs.existsSync(opts.dest)) {
-      try {
-        run('pkill', ['-f', `${opts.dest}/Contents/MacOS`]);
-      } catch {
-        /* nothing was running */
-      }
-      fs.rmSync(opts.dest, { recursive: true, force: true });
-    }
-    copyBundle(stagedApp, opts.dest);
-    process.stdout.write(c.ok(`installed       : ${opts.dest}`) + '\n');
-    if (!opts.keepStage) fs.rmSync(STAGE, { recursive: true, force: true });
-  }
+  if (!opts.keepStage) fs.rmSync(STAGE, { recursive: true, force: true });
 
   const report = {
     generatedAt: new Date().toISOString(),
     source: opts.source,
     sourceVersion: version,
-    destination: opts.install ? opts.dest : stagedApp,
-    bundleId,
-    scheme,
-    headerDigest: result.headerDigest,
+    sourceBundleId,
     asarIntegrityFuseEnabled: fuse ? fuse.states[FUSE_ENABLE_ASAR_INTEGRITY] === '1' : null,
-    bytesIn: result.bytesIn,
-    bytesOut: result.bytesOut,
-    documents: plan.changed,
-    assets: [RTL_CSS, RTL_JS, RTL_FONT],
-    helpers: renamed,
+    isolationMarker: ISOLATION_MARKER,
+    variants: built,
     payload: walkFiles(HERE).filter((file) => file.startsWith('runtime/')),
   };
   fs.mkdirSync(BUILD, { recursive: true });
   fs.writeFileSync(path.join(BUILD, 'patch-report.json'), JSON.stringify(report, null, 2) + '\n');
-  if (opts.json) process.stdout.write(JSON.stringify(report, null, 2) + '\n');
-  else {
-    process.stdout.write(
-      '\n' +
-        c.ok('done') +
-        `\n\n    Launch:  open -a "${destName}"\n` +
-        `    The original "${sourceName}" is untouched. Update it, then re-run this script.\n`,
-    );
+
+  if (opts.json) {
+    process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+  } else {
+    process.stdout.write('\n' + c.ok(`done — ${built.length} app(s)`) + '\n\n');
+    for (const item of built) {
+      process.stdout.write(`    ${item.name.padEnd(14)} open -a "${item.name}"\n`);
+      if (item.isolated) process.stdout.write(c.dim(`    ${''.padEnd(14)} profile: ${item.stateRoot}\n`));
+    }
+    process.stdout.write(`\n    The original "${sourceName}" is untouched. Update it, then re-run this script.\n`);
   }
   return 0;
 }

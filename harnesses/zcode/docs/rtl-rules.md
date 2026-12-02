@@ -128,6 +128,7 @@ lists, quotes and tables, and sets `text-align: right` / right-edge caret on
 | `textarea` typed with `سلام دنیا` | `dir=rtl` on `input` |
 | streamed Persian appended to a block | `dir=rtl` after one frame |
 | `getComputedStyle(body).fontFamily` | `Vazirmatn`, and it loads |
+
 ---
 
-توسعه‌دهنده: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)
+Developer: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)

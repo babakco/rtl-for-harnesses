@@ -1,0 +1,40 @@
+
+/* =====================================================================
+   Persian RTL + Vazirmatn (custom fork) — Hermes-RTL
+   - Persian prose (user + assistant messages) renders right-to-left.
+   - Latin text stays left-to-right.
+   - Code blocks always LTR + monospace.
+   - Composer input follows the first strong character via plaintext.
+   Note: forced Text direction (Appearance -> Text direction) wins over every
+   rule here, because the app stamps dir="…" and pairs it with
+   `unicode-bidi: normal`.
+   ===================================================================== */
+
+[data-slot='composer-rich-input'],
+[data-slot='aui_assistant-message-content'],
+[data-slot='aui_user-message-text'],
+[data-slot='aui_user-inline-text'] {
+  font-family: 'Vazirmatn', var(--dt-font-sans), system-ui, sans-serif;
+}
+
+[data-slot='composer-rich-input'] {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+
+[data-slot='aui_assistant-message-content'] .aui-md,
+[data-slot='aui_user-message-text'],
+[data-slot='aui_user-inline-text'] {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+
+/* Code blocks and inline code: always LTR + monospace, never mirrored. */
+[data-slot='aui_assistant-message-content'] .aui-md :is(pre, pre code, code),
+[data-slot='aui_user-message-text'] :is(pre, code),
+[data-slot='composer-rich-input'] :is(pre, code) {
+  direction: ltr !important;
+  text-align: left !important;
+  unicode-bidi: embed !important;
+  font-family: 'JetBrains Mono', var(--dt-font-mono), ui-monospace, Menlo, Monaco, Consolas, monospace !important;
+}

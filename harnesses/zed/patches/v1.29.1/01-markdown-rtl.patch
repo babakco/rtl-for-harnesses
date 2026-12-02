@@ -1,0 +1,444 @@
+diff --git a/crates/markdown/src/markdown.rs b/crates/markdown/src/markdown.rs
+index 7335744..ce5f4e0 100644
+--- a/crates/markdown/src/markdown.rs
++++ b/crates/markdown/src/markdown.rs
+@@ -2,6 +2,7 @@ pub mod html;
+ mod mermaid;
+ pub mod parser;
+ mod path_range;
++pub mod rtl;
+ mod selection;
+ 
+ use base64::Engine as _;
+@@ -2112,6 +2113,16 @@ impl MarkdownElement {
+     }
+ 
+     fn pop_markdown_paragraph(&self, builder: &mut MarkdownElementBuilder) {
++        // ZED-RTL: right-align the whole paragraph block when it holds RTL
++        // text. This moves the glyphs (layout reads the ambient div style);
++        // `flush_text` already fixed the line metadata for selection/hit-test.
++        // `pr_4` mirrors the root `pl_4`: without right padding the first
++        // ~1.5 glyphs would touch (or slide under) the right edge glyphs.
++        // Only flip Left→Right; explicit right/center alignment (HTML
++        // `align`, table cells, images) keeps its upstream layout.
++        if builder.block_needs_rtl_flip() {
++            builder.modify_current_div(|el| el.text_right().pr_4());
++        }
+         builder.pop_div();
+         builder.pop_text_style();
+     }
+@@ -2157,6 +2168,10 @@ impl MarkdownElement {
+     }
+ 
+     fn pop_markdown_heading(&self, builder: &mut MarkdownElementBuilder) {
++        // ZED-RTL: same block-level fix as paragraphs (see above).
++        if builder.block_needs_rtl_flip() {
++            builder.modify_current_div(|el| el.text_right().pr_4());
++        }
+         builder.pop_div();
+         builder.pop_text_style();
+     }
+@@ -2349,6 +2364,12 @@ impl MarkdownElement {
+     }
+ 
+     fn pop_markdown_list_item(&self, builder: &mut MarkdownElementBuilder) {
++        // ZED-RTL: an RTL list item reads from the right, so put the
++        // bullet/number on the right edge and let the content sit to its
++        // left. (The row is the div below the item's content div.)
++        if builder.current_block_rtl() {
++            builder.modify_parent_div(|el| el.flex_row_reverse());
++        }
+         builder.pop_div();
+         builder.pop_div();
+     }
+@@ -3861,6 +3882,9 @@ struct MarkdownElementBuilder {
+     table: TableState,
+     syntax_theme: Arc<SyntaxTheme>,
+     highlights: MarkdownHighlights,
++    // ZED-RTL: per-div RTL flags, kept in sync with `div_stack`
++    // (pushed by `push_div`, popped+merged by `pop_div`).
++    block_rtl_stack: Vec<bool>,
+ }
+ 
+ struct MarkdownHighlights {
+@@ -3982,6 +4006,34 @@ impl MarkdownElementBuilder {
+             table: TableState::default(),
+             syntax_theme,
+             highlights,
++            // Mirrors the initial root div pushed into `div_stack` above.
++            block_rtl_stack: vec![false],
++        }
++    }
++
++    /// ZED-RTL: true when the current block holds at least one RTL character
++    /// (Persian/Arabic/Hebrew), counting both flushed and still-pending text.
++    fn current_block_rtl(&self) -> bool {
++        self.block_rtl_stack.last().copied().unwrap_or(false)
++            || rtl::contains_rtl(&self.pending_line.text)
++    }
++
++    /// ZED-RTL: true only when this block must be flipped from Left to Right
++    /// because it holds RTL text. Explicit center/right alignment is left
++    /// alone (e.g. `<p align="right">` images must stay flush with the edge).
++    fn block_needs_rtl_flip(&self) -> bool {
++        self.text_style().text_align == TextAlign::Left && self.current_block_rtl()
++    }
++
++    /// ZED-RTL: effective alignment for the current block — explicit
++    /// center/right (e.g. table cells) always wins; a Left block containing
++    /// RTL text flips to Right.
++    fn effective_block_align(&self) -> TextAlign {
++        let align = self.text_style().text_align;
++        if align == TextAlign::Left && self.current_block_rtl() {
++            TextAlign::Right
++        } else {
++            align
+         }
+     }
+ 
+@@ -4049,6 +4101,8 @@ impl MarkdownElementBuilder {
+         }
+ 
+         self.div_stack.push(DivStackEntry::new(div));
++        // ZED-RTL: a fresh block starts with no RTL content seen yet.
++        self.block_rtl_stack.push(false);
+     }
+ 
+     fn push_root_block(&mut self, range: &Range<usize>, markdown_end: usize) {
+@@ -4129,6 +4183,18 @@ impl MarkdownElementBuilder {
+         }
+     }
+ 
++    /// ZED-RTL: modify the div immediately below the current one (the list
++    /// row while its content div is on top).
++    fn modify_parent_div(&mut self, f: impl FnOnce(AnyDiv) -> AnyDiv) {
++        self.flush_text();
++        if self.div_stack.len() >= 2 {
++            let ix = self.div_stack.len() - 2;
++            let mut entry = self.div_stack.remove(ix);
++            entry.div = f(entry.div);
++            self.div_stack.insert(ix, entry);
++        }
++    }
++
+     fn pop_root_block(
+         &mut self,
+         is_active: bool,
+@@ -4161,6 +4227,13 @@ impl MarkdownElementBuilder {
+     fn pop_div(&mut self) {
+         self.flush_text();
+         let div = self.div_stack.pop().unwrap().div.into_any_element();
++        // ZED-RTL: keep `block_rtl_stack` in sync; propagate a nested RTL
++        // block upward (harmless — only paragraph/heading pops act on it).
++        if self.block_rtl_stack.pop() == Some(true)
++            && let Some(parent) = self.block_rtl_stack.last_mut()
++        {
++            *parent = true;
++        }
+         self.append_child(div);
+     }
+ 
+@@ -4242,6 +4315,14 @@ impl MarkdownElementBuilder {
+         self.pending_line.text.push_str(text);
+         self.current_source_index = source_range.end;
+ 
++        // ZED-RTL: remember RTL content for the block-level alignment fix
++        // applied when the enclosing paragraph/heading is popped.
++        if !self.block_rtl_stack.last().copied().unwrap_or(true) && rtl::contains_rtl(text) {
++            if let Some(top) = self.block_rtl_stack.last_mut() {
++                *top = true;
++            }
++        }
++
+         // Compute the base text style once
+         let text_style = self.text_style();
+ 
+@@ -4337,7 +4418,8 @@ impl MarkdownElementBuilder {
+         };
+ 
+         let mut checkbox_container = h_flex().w_full();
+-        checkbox_container = match self.text_style().text_align {
++        // ZED-RTL: follow the effective block alignment (RTL-aware).
++        checkbox_container = match self.effective_block_align() {
+             TextAlign::Left => checkbox_container.justify_start(),
+             TextAlign::Center => checkbox_container.justify_center(),
+             TextAlign::Right => checkbox_container.justify_end(),
+@@ -4378,12 +4460,27 @@ impl MarkdownElementBuilder {
+     }
+ 
+     fn flush_text(&mut self) {
+-        let text_align = self.text_style().text_align;
+         let line = mem::take(&mut self.pending_line);
+         if line.text.is_empty() {
+             return;
+         }
+ 
++        // ZED-RTL: right-align any rendered line that contains at least one
++        // RTL character (e.g. Persian), even if it starts with English.
++        // Explicit center/right alignment (e.g. from table cells) is kept,
++        // and code blocks always stay left-aligned.
++        let in_code_block = self.code_block_stack.last().is_some();
++        let mut text_align = self.text_style().text_align;
++        if !in_code_block && text_align == TextAlign::Left && rtl::contains_rtl(&line.text) {
++            text_align = TextAlign::Right;
++        }
++        // ZED-RTL: a non-code paragraph that contains Persian/Arabic is laid
++        // out with an RTL base direction, not merely right-aligned. This is
++        // what makes paragraphs that begin with English words or punctuation
++        // read in RTL order (first logical word at the right edge).
++        let rtl_base =
++            !in_code_block && text_align == TextAlign::Right && rtl::contains_rtl(&line.text);
++
+         let highlights = line
+             .source_mappings
+             .first()
+@@ -4392,7 +4489,9 @@ impl MarkdownElementBuilder {
+                     .highlights_for_line(first_mapping.source_index..self.current_source_index)
+             })
+             .unwrap_or_default();
+-        let text = StyledText::new(line.text).with_runs(line.runs);
++        let text = StyledText::new(line.text)
++            .with_runs(line.runs)
++            .with_rtl_base(rtl_base);
+         let rendered_line = Rc::new(RenderedLine {
+             layout: text.layout().clone(),
+             visible_bounds: Cell::new(None),
+@@ -4488,10 +4587,24 @@ impl Element for RenderedLineElement {
+         cx: &mut App,
+     ) {
+         let layout = self.text.layout();
+-        self.line.paint_code_chips(window);
+-        layout.paint_background(window, cx).log_err();
+-        self.line.paint_highlights(window);
+-        layout.paint_foreground(window, cx).log_err();
++        // ZED-RTL: paint with THIS line's alignment. `StyledText` reads the
++        // ambient window text style at paint time, which is the enclosing
++        // div; tight list items and table cells have no paragraph div of
++        // their own, so relying on the div alone leaves their Persian text
++        // painted left even though `RenderedLine.text_align` is Right.
++        let text_align = self.line.text_align;
++        window.with_text_style(
++            Some(TextStyleRefinement {
++                text_align: Some(text_align),
++                ..Default::default()
++            }),
++            |window| {
++                self.line.paint_code_chips(window);
++                layout.paint_background(window, cx).log_err();
++                self.line.paint_highlights(window);
++                layout.paint_foreground(window, cx).log_err();
++            },
++        );
+     }
+ }
+ 
+@@ -4652,22 +4765,70 @@ impl RenderedLine {
+             let unwrapped_layout = &wrapped_line.unwrapped_layout;
+             let wrapped_line_start = wrapped_line_segment.start;
+             let wrapped_line_end = wrapped_line_segment.end;
+-            let mut row_top = wrapped_line_segment.row_top;
++            let base_row_top = wrapped_line_segment.row_top;
+ 
+-            let row_ends = wrapped_line
+-                .wrap_boundaries()
+-                .iter()
+-                .map(|wrap_boundary| {
+-                    let glyph =
+-                        &unwrapped_layout.runs[wrap_boundary.run_ix].glyphs[wrap_boundary.glyph_ix];
+-                    (wrapped_line_start + glyph.index, glyph.position.x)
+-                })
+-                .chain([(wrapped_line_end, unwrapped_layout.width)]);
+-
+-            let mut row_start = wrapped_line_start;
+-            let mut row_start_x = Pixels::ZERO;
+-
+-            for (row_end, row_end_x) in row_ends {
++            // Collect rows in vec-chunk order: x extents follow the legacy
++            // cumulative chain (exactly what `paint_line` uses), logical
++            // spans are TRUE min/max spans (correct for visual-RTL vecs too).
++            let true_spans = wrapped_line.chunk_logical_spans();
++            let mut rows: SmallVec<[(usize, usize, Pixels, Pixels); 4]> = SmallVec::new();
++            {
++                // Legacy x chain (paint-exact).
++                let mut xs: SmallVec<[(Pixels, Pixels); 4]> = SmallVec::new();
++                {
++                    let row_ends = wrapped_line.wrap_boundaries().iter().map(|b| {
++                        unwrapped_layout.runs[b.run_ix].glyphs[b.glyph_ix]
++                            .position
++                            .x
++                    });
++                    let mut sx = Pixels::ZERO;
++                    for ex in row_ends.chain([unwrapped_layout.width].into_iter()) {
++                        xs.push((sx, ex));
++                        sx = ex;
++                    }
++                }
++                for (k, (sx, ex)) in xs.into_iter().enumerate() {
++                    let (slo, shi) = true_spans
++                        .get(k)
++                        .copied()
++                        .unwrap_or((wrapped_line_start, wrapped_line_start));
++                    rows.push((
++                        wrapped_line_start + slo.min(shi),
++                        wrapped_line_start + slo.max(shi),
++                        sx,
++                        ex,
++                    ));
++                }
++            }
++            // ...then emit top-down. ZED-RTL: rows of visual-RTL text paint
++            // bottom-up (see `paint_line`), so emit chunks in reverse. LTR
++            // order is untouched.
++            let flip_rows = wrapped_line.is_visual_rtl() && rows.len() > 1;
++            let mut row_top = base_row_top;
++            let emit: SmallVec<[(usize, usize, Pixels, Pixels); 4]> = if flip_rows {
++                rows.into_iter().rev().collect()
++            } else {
++                // Legacy path: recompute cumulative spans exactly as before
++                // (byte-identical behavior for LTR).
++                let mut legacy: SmallVec<[(usize, usize, Pixels, Pixels); 4]> = SmallVec::new();
++                {
++                    let row_ends = wrapped_line.wrap_boundaries().iter().map(|b| {
++                        let glyph = &unwrapped_layout.runs[b.run_ix].glyphs[b.glyph_ix];
++                        (wrapped_line_start + glyph.index, glyph.position.x)
++                    });
++                    let mut row_start = wrapped_line_start;
++                    let mut row_start_x = Pixels::ZERO;
++                    for (row_end, row_end_x) in
++                        row_ends.chain([(wrapped_line_end, unwrapped_layout.width)].into_iter())
++                    {
++                        legacy.push((row_start, row_end, row_start_x, row_end_x));
++                        row_start = row_end;
++                        row_start_x = row_end_x;
++                    }
++                }
++                legacy
++            };
++            for (row_start, row_end, row_start_x, row_end_x) in emit {
+                 let selection_start = rendered_start.max(row_start);
+                 let selection_end = rendered_end.min(row_end);
+ 
+@@ -4677,20 +4838,27 @@ impl RenderedLine {
+                         row_start_x,
+                         row_end_x,
+                     );
+-                    let x_for_index = |index| {
++                    // ZED-RTL: use visual boundaries (logical 0 = right edge
++                    // for visual-RTL rows, line end = left edge), then
++                    // normalize, so a selection covers the selected glyphs
++                    // instead of their complement.
++                    let x_for_boundary = |index| {
+                         line_bounds.left()
+                             + alignment_offset
+-                            + unwrapped_layout.x_for_index(index - wrapped_line_start)
++                            + unwrapped_layout.x_for_boundary(index - wrapped_line_start)
+                             - row_start_x
+                     };
++                    let mut selection_left = x_for_boundary(selection_start);
++                    let mut selection_right = x_for_boundary(selection_end);
++                    if selection_left > selection_right {
++                        std::mem::swap(&mut selection_left, &mut selection_right);
++                    }
+                     f(Bounds::from_corners(
+-                        point(x_for_index(selection_start), row_top),
+-                        point(x_for_index(selection_end), row_top + line_height),
++                        point(selection_left, row_top),
++                        point(selection_right, row_top + line_height),
+                     ));
+                 }
+ 
+-                row_start = row_end;
+-                row_start_x = row_end_x;
+                 row_top += line_height;
+             }
+         }
+@@ -4787,8 +4955,15 @@ impl RenderedLine {
+             let bounds = self.layout.bounds();
+             let line_height = self.layout.line_height();
+             let relative_y = (position.y - bounds.top()).max(px(0.));
+-            let wrapped_row_ix = (relative_y / line_height) as usize;
++            let mut wrapped_row_ix = (relative_y / line_height) as usize;
+             let boundaries = wrapped_line.wrap_boundaries();
++            // ZED-RTL: rows of visual-RTL text paint bottom-up (see
++            // `paint_line`), so map the visual row back to its vec chunk.
++            // Out-of-range rows keep legacy behavior.
++            let row_count = boundaries.len() + 1;
++            if wrapped_line.is_visual_rtl() && wrapped_row_ix < row_count {
++                wrapped_row_ix = row_count - 1 - wrapped_row_ix;
++            }
+ 
+             let segment_start_x = if wrapped_row_ix == 0 {
+                 px(0.)
+diff --git a/crates/markdown/src/rtl.rs b/crates/markdown/src/rtl.rs
+new file mode 100644
+index 0000000..8ff1d1e
+--- /dev/null
++++ b/crates/markdown/src/rtl.rs
+@@ -0,0 +1,67 @@
++// ZED-RTL: automatic right-to-left paragraph detection for the agent chat.
++//
++// Rule: if a rendered paragraph/line contains at least one RTL character
++// (Persian, Arabic, Hebrew, …) the whole line is right-aligned — even when
++// the first word is English. Pure LTR text keeps the default alignment.
++//
++// Code blocks are deliberately excluded by the caller (see `flush_text`):
++// source code must always stay left-aligned/LTR.
++
++/// Returns true if `text` contains at least one strongly RTL character.
++pub fn contains_rtl(text: &str) -> bool {
++    text.chars().any(is_rtl_char)
++}
++
++/// Returns true if `c` is a strongly RTL character.
++///
++/// Covered ranges:
++/// - `0590..=08FF` — Hebrew, Arabic (incl. Persian `0600..=06FF`), Syriac,
++///   Arabic Supplement, Arabic Extended-A
++/// - `FB50..=FDFF`, `FE70..=FEFF` — Arabic/Hebrew presentation forms
++///   (Persian ligatures such as ﻝﺍ live here)
++/// - `200F`, `202B`, `202E`, `2066..=2069` — explicit RTL marks/embeds
++pub fn is_rtl_char(c: char) -> bool {
++    matches!(c,
++        '\u{0590}'..='\u{08FF}'
++        | '\u{FB50}'..='\u{FDFF}'
++        | '\u{FE70}'..='\u{FEFF}'
++        | '\u{200F}'
++        | '\u{202B}'
++        | '\u{202E}'
++        | '\u{2066}'..='\u{2069}'
++    )
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn detects_persian_anywhere_in_line() {
++        assert!(contains_rtl("سلام دنیا"));
++        // English-first sentence with one Persian word -> still RTL.
++        assert!(contains_rtl("Hello, این یک تست است"));
++        assert!(contains_rtl("Zed is سریع است"));
++    }
++
++    #[test]
++    fn pure_ltr_is_not_rtl() {
++        assert!(!contains_rtl("Hello, world!"));
++        assert!(!contains_rtl("fn main() { println!(\"hi\"); }"));
++        assert!(!contains_rtl("12345 ?!..."));
++        assert!(!contains_rtl(""));
++    }
++
++    #[test]
++    fn arabic_hebrew_and_marks_count_as_rtl() {
++        assert!(contains_rtl("مرحبا")); // Arabic
++        assert!(contains_rtl("שלום")); // Hebrew
++        assert!(contains_rtl("abc\u{200F}")); // RLM
++    }
++
++    #[test]
++    fn code_with_rtl_string_stays_detectable_but_caller_excludes_code() {
++        // Detection itself is dumb on purpose; `flush_text` skips code blocks.
++        assert!(contains_rtl("let s = \"سلام\";"));
++    }
++}

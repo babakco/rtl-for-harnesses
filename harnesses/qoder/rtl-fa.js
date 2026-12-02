@@ -1,5 +1,5 @@
 /* Qoder-RTL patch v3.1
- * Qoder 0.4.2:
+ * Qoder 0.6.1 (و 0.4.2+):
  *   - چت: خروجی دستیار (data-chat-message-text / virtualization) + حباب کاربر
  *   - کامپوزر: RichEditor با کلاس .loop-rich-editor
  *   - فایل‌های workspace: تب Preview (data-markdown-file-preview) و تب Source
@@ -16,7 +16,7 @@
  */
 (function () {
   "use strict";
-  var VERSION = "3.2.0";
+  var VERSION = "3.4.0";
   var FA_RE = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿\u200C\u200D]/;
   function hasFA(s) {
     return !!s && FA_RE.test(s);

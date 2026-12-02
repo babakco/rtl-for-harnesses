@@ -79,6 +79,8 @@
             "electron-asar-preload",
             "electron-asar-surgical",
             "electron-asar-framework",
+            "electron-unpacked",
+            "electron-source",
             "tauri-source",
             "native-source-rust",
             "webkit-dylib"
@@ -91,6 +93,7 @@
           "uniqueItems": true,
           "items": {
             "enum": [
+              "bash",
               "node",
               "npx",
               "python3",

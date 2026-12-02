@@ -44,6 +44,7 @@ open "/Applications/<RTL>.app"
 |---|---|
 | Electron asar | asar دوباره باز/بسته می‌شود؛ `ElectronAsarIntegrity` و امضا بازسازی شوند |
 | Electron preload | مسیر preload و CSP را بررسی کنید؛ ممکن است نام فایل عوض شده باشد |
+| Electron preload + پچ باینری (Antigravity) | preload و گیت `hasValidAuth` را از نسخهٔ تازه بسازید؛ اگر الگوی بایت عوض شد، `patch-region-bypass.py` با خطای واضح fail می‌کند. ترتیب امضا: اول `language_server`، بعد باندل |
 | Framework asar (Codex) | integrity، entitlements و ترتیب امضا حساس است |
 | Rust (Zed) | مخزن/تگ Zed ممکن است عوض شده باشد؛ runbook: `harnesses/zed/docs/upgrade-runbook.fa.md` |
 | Tauri (Cline) | نسخهٔ 0.0.45 مبنای patch است؛ نسخهٔ جدید ممکن است patch جدید بخواهد |
@@ -67,6 +68,11 @@ open "/Applications/<RTL>.app"
 - Freebuff: `FREEBUFF_DISABLE_UPDATE_CHECK=1` در `LSEnvironment` نسخهٔ RTL ست
   می‌شود و cache آپدیت هم `…-rtl` جدا می‌گیرد؛ بنابراین RTL خودش را آپدیت
   نمی‌کند. برنامهٔ اصلی را آپدیت کنید و rebuild بزنید.
+- Antigravity: در نسخهٔ RTL، `dist/updater.js` داخل asar پچ می‌شود و
+  `startAutoUpdateChecks` و `checkForUpdates` به no-op تبدیل می‌شوند؛ چون
+  `electron-updater` نسخهٔ رسمی گوگل را دانلود و هنگام خروج نصب می‌کرد و هر دو
+  پچ (RTL و منطقه) بی‌صدا پاک می‌شد. برای آپدیت، نسخهٔ اصلی را آپدیت کنید و
+  `./rtl-harness build antigravity --yes` را دوباره اجرا کنید.
 - اگر نسخهٔ RTL خودش را آپدیت کرد، `verify` را دوباره اجرا کنید.
 - اگر `wrong-bundle-id` یا صفحه سفید دیدید، build را از نسخهٔ اصلی تکرار
   کنید.

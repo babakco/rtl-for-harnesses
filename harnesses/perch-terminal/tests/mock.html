@@ -1,0 +1,216 @@
+<!doctype html>
+<!-- ===========================================================================
+     Static page used to verify payload/rtl-patch.js outside the app.
+     `tests/run-mock-test.sh` injects the real payload and the real font into
+     the two placeholders below, opens the page in headless Chrome and prints
+     the #results block.
+     =========================================================================== -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Perch RTL payload test</title>
+<style>
+  :root { --font-inter: "Inter", "Inter Fallback"; --font-sans: var(--font-inter); --mono: ui-monospace, Menlo, monospace; }
+  body { font-family: var(--font-sans), system-ui, sans-serif; margin: 24px; background: #fff8f0; color: #1a1410; }
+  .card { border: 1px solid #d8cfc4; border-radius: 10px; padding: 12px 16px; margin: 10px 0; max-width: 760px; }
+  pre { background: #14110e; color: #e8e0d5; padding: 10px; border-radius: 8px; overflow: auto; }
+  .xterm { background: #0b0704; color: #cfe8d2; font-family: var(--mono); padding: 8px; }
+  [role="menu"] { border: 1px solid #d8cfc4; border-radius: 8px; width: 220px; padding: 4px; }
+  [role="menuitem"] { padding: 6px 8px; border-radius: 6px; display: flex; gap: 8px; align-items: center; }
+  .composer { border: 1px solid #d8cfc4; border-radius: 10px; padding: 8px; width: 640px; }
+  textarea { width: 100%; border: 0; outline: 0; resize: none; font: inherit; }
+  .editor { min-height: 40px; outline: 0; }
+  #results { white-space: pre; font-family: var(--mono); font-size: 12px; }
+</style>
+</head>
+<body>
+<h1 id="b-en-h">Perch Terminal RTL payload test</h1>
+
+<div class="card">
+  <p id="b-en">This paragraph is fully English and must stay left to right.</p>
+  <p id="b-fa">این یک جمله فارسی است که باید راست‌به‌چپ نمایش داده شود.</p>
+  <p id="b-mixed">Range: 0-100% را وارد کنید تا مقدار اعمال شود.</p>
+  <p id="b-mixed2">API rate limit: درخواست‌ها بیش از حد مجاز شده است.</p>
+  <p id="b-paren">(نکته) این جمله با پرانتز شروع می‌شود.</p>
+  <p id="b-num">2026 - گزارش سالانه پروژه آماده است.</p>
+</div>
+
+<div class="card">
+  <ul id="list-fa">
+    <li id="li-fa-1">مورد اول</li>
+    <li id="li-fa-2">مورد دوم</li>
+  </ul>
+  <ul id="list-mixed">
+    <li id="li-mix-en">English item</li>
+    <li id="li-mix-fa">مورد فارسی در لیست انگلیسی</li>
+  </ul>
+</div>
+
+<div class="card">
+  <pre id="code-pre"><code class="hljs language-js"><span class="hljs-comment">// این یک کامنت فارسی داخل کد است</span>
+<span class="hljs-keyword">const</span> total = items.<span class="hljs-title function_">reduce</span>(<span class="hljs-function">(<span class="hljs-params">a, b</span>) =&gt;</span> a + b, 0);</code></pre>
+  <div class="markdown-preview">
+    <pre id="pre-plain"># گزارش
+این فایل مارک‌داون است و باید راست‌به‌چپ دیده شود.
+- بند اول: توضیح</pre>
+  </div>
+  <article class="markdown">
+    <h2 id="md-h">عنوان گزارش</h2>
+    <p id="md-p">پاراگراف مارک‌داون که باید RTL شود.</p>
+  </article>
+</div>
+
+<div class="card">
+  <div role="menu" id="menu">
+    <div role="menuitem" id="menu-en"><svg width="14" height="14" viewBox="0 0 24 24"><path d="M4 4h16v16H4z" /></svg>Copy link</div>
+    <div role="menuitem" id="menu-fa"><svg width="14" height="14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /></svg>کپی کردن پیوند</div>
+    <div role="menuitemradio" id="menu-radio">تنظیمات پیشرفته</div>
+  </div>
+  <p>
+    <select id="sel">
+      <option>English option</option>
+      <option id="opt-fa">گزینه فارسی</option>
+    </select>
+  </p>
+  <table>
+    <tr><td id="td-en">English cell</td><td id="td-fa">سلول فارسی جدول</td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <div class="composer">
+    <textarea id="ta" rows="3" placeholder="Ask Perch anything"></textarea>
+  </div>
+  <div class="composer">
+    <div class="editor" id="ce" contenteditable="true"><p id="ce-p"><br /></p></div>
+  </div>
+  <div id="stream-host"></div>
+</div>
+
+<div class="card">
+  <div class="xterm"><div class="xterm-rows"><div id="term-line">$ echo سلام دنیا</div></div></div>
+</div>
+
+<h2>results</h2>
+<pre id="results">pending</pre>
+
+<script>window.__PERCH_RTL_FONT_BASE64__ = "__FONT_B64__";</script>
+<script>__PAYLOAD__</script>
+<script>
+(function () {
+  var out = [];
+  function ok(name, cond, extra) {
+    out.push((cond ? "PASS " : "FAIL ") + name + (extra ? "  [" + extra + "]" : ""));
+  }
+  function dirOf(id) {
+    var el = document.getElementById(id);
+    return el ? getComputedStyle(el).direction : "?";
+  }
+  function marked(id) {
+    var el = document.getElementById(id);
+    return !!el && el.getAttribute("data-perch-rtl") === "rtl";
+  }
+  function typing(id, text, isCe) {
+    var el = document.getElementById(id);
+    if (isCe) {
+      el.focus();
+      el.innerHTML = "<p id='" + id + "-p'>" + text + "</p>";
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    } else {
+      el.focus();
+      el.value = text;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    return el;
+  }
+
+  async function run() {
+    // give the payload a moment to boot + the font to load
+    await new Promise(function (r) { setTimeout(r, 600); });
+    try { await document.fonts.ready; } catch (e) {}
+
+    // --- RTL detection -------------------------------------------------
+    ok("english paragraph stays LTR", !marked("b-en") && dirOf("b-en") === "ltr", dirOf("b-en"));
+    ok("persian paragraph is RTL", marked("b-fa") && dirOf("b-fa") === "rtl", dirOf("b-fa"));
+    ok("persian after latin+digits is RTL", marked("b-mixed") && dirOf("b-mixed") === "rtl", dirOf("b-mixed"));
+    ok("persian after latin words is RTL", marked("b-mixed2") && dirOf("b-mixed2") === "rtl", dirOf("b-mixed2"));
+    ok("persian after parenthesis is RTL", marked("b-paren") && dirOf("b-paren") === "rtl", dirOf("b-paren"));
+    ok("persian after digits is RTL", marked("b-num") && dirOf("b-num") === "rtl", dirOf("b-num"));
+
+    // --- lists ---------------------------------------------------------
+    ok("persian list item is RTL", marked("li-fa-1") && dirOf("li-fa-1") === "rtl", dirOf("li-fa-1"));
+    ok("all-persian list is mirrored", marked("list-fa") && dirOf("list-fa") === "rtl", dirOf("list-fa"));
+    ok("english list item stays LTR", !marked("li-mix-en") && dirOf("li-mix-en") === "ltr", dirOf("li-mix-en"));
+    ok("mixed list: persian item is RTL", marked("li-mix-fa") && dirOf("li-mix-fa") === "rtl", dirOf("li-mix-fa"));
+
+    // --- code must stay code -------------------------------------------
+    ok("highlighted code block stays LTR", !marked("code-pre") && dirOf("code-pre") === "ltr", dirOf("code-pre"));
+    ok("terminal stays LTR", !marked("term-line") && dirOf("term-line") === "ltr", dirOf("term-line"));
+
+    // --- text / markdown previews --------------------------------------
+    ok("plain .md preview is RTL", marked("pre-plain") && dirOf("pre-plain") === "rtl", dirOf("pre-plain"));
+    ok("markdown heading is RTL", marked("md-h") && dirOf("md-h") === "rtl", dirOf("md-h"));
+    ok("markdown paragraph is RTL", marked("md-p") && dirOf("md-p") === "rtl", dirOf("md-p"));
+
+    // --- menus / tables ------------------------------------------------
+    ok("english menu item stays LTR", !marked("menu-en") && dirOf("menu-en") === "ltr", dirOf("menu-en"));
+    ok("persian menu item is RTL", marked("menu-fa") && dirOf("menu-fa") === "rtl", dirOf("menu-fa"));
+    ok("persian menu radio is RTL", marked("menu-radio") && dirOf("menu-radio") === "rtl", dirOf("menu-radio"));
+    ok("table cell is RTL", marked("td-fa") && dirOf("td-fa") === "rtl", dirOf("td-fa"));
+
+    // native select: the popup follows dir, so a Persian option is RTL
+    var sel = document.getElementById("sel");
+    ok("select with latin value stays LTR", sel.getAttribute("dir") === "ltr", sel.getAttribute("dir"));
+    sel.value = document.getElementById("opt-fa").textContent;
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    sel.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise(function (r) { setTimeout(r, 120); });
+    ok("select with persian value becomes RTL", sel.getAttribute("dir") === "rtl", sel.getAttribute("dir"));
+    ok("persian option carries dir=rtl", document.getElementById("opt-fa").getAttribute("dir") === "rtl", String(document.getElementById("opt-fa").getAttribute("dir")));
+    ok("english table cell stays LTR", !marked("td-en"), dirOf("td-en"));
+
+    // --- composer ------------------------------------------------------
+    var ta = typing("ta", "سلام، این پیام تست است", false);
+    var ceEl = typing("ce", "متن فارسی در ادیتور غنی", true);
+    await new Promise(function (r) { setTimeout(r, 200); });
+    ok("textarea typed persian -> RTL", ta.getAttribute("data-perch-rtl-field") === "rtl" && getComputedStyle(ta).direction === "rtl", ta.getAttribute("data-perch-rtl-field"));
+    ok("contenteditable typed persian -> RTL", ceEl.getAttribute("data-perch-rtl-field") === "rtl" && getComputedStyle(ceEl).direction === "rtl", ceEl.getAttribute("data-perch-rtl-field"));
+    var ceP = document.getElementById("ce-p");
+    ok("contenteditable paragraph is RTL", !!ceP && getComputedStyle(ceP).direction === "rtl", ceP ? getComputedStyle(ceP).direction : "no <p>");
+
+    typing("ta", "plain english again", false);
+    await new Promise(function (r) { setTimeout(r, 150); });
+    ok("textarea back to LTR for latin text", ta.getAttribute("data-perch-rtl-field") === "ltr" && getComputedStyle(ta).direction === "ltr", ta.getAttribute("data-perch-rtl-field"));
+
+    // --- streamed model output -----------------------------------------
+    var host = document.getElementById("stream-host");
+    var p = document.createElement("p");
+    p.id = "streamed";
+    p.textContent = "Streaming: پاسخ مدل به صورت زنده";
+    host.appendChild(p);
+    await new Promise(function (r) { setTimeout(r, 250); });
+    ok("streamed paragraph is RTL", marked("streamed") && dirOf("streamed") === "rtl", dirOf("streamed"));
+
+    // --- font ----------------------------------------------------------
+    var fam = getComputedStyle(document.getElementById("b-fa")).fontFamily || "";
+    ok("body/paragraph font is Vazirmatn", /Vazirmatn/i.test(fam), fam.slice(0, 40));
+    var taFam = getComputedStyle(document.getElementById("ta")).fontFamily || "";
+    ok("composer font is Vazirmatn", /Vazirmatn/i.test(taFam), taFam.slice(0, 40));
+    var codeFam = getComputedStyle(document.getElementById("code-pre")).fontFamily || "";
+    ok("code font stays monospace", !/Vazirmatn/i.test(codeFam), codeFam.slice(0, 40));
+    ok("Vazirmatn face is loaded", document.fonts.check("400 16px Vazirmatn") && Array.from(document.fonts).some(function (f) { return f.family === "Vazirmatn"; }), String(Array.from(document.fonts).length) + " faces");
+
+    var fails = out.filter(function (l) { return l.indexOf("FAIL") === 0; }).length;
+    document.getElementById("results").textContent =
+      out.join("\n") + "\n\nSUMMARY " + (out.length - fails) + "/" + out.length + " passed, " + fails + " failed\n";
+    document.title = fails === 0 ? "RTL-TEST-OK" : "RTL-TEST-FAIL";
+  }
+
+  run().catch(function (e) {
+    document.getElementById("results").textContent = "ERROR " + (e && e.stack || e);
+    document.title = "RTL-TEST-ERROR";
+  });
+})();
+</script>
+</body>
+</html>

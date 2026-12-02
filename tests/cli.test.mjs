@@ -10,11 +10,11 @@ import { formatTable } from "../bin/lib/format.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
-test("manifest contains all 16 harnesses", () => {
+test("manifest contains all 23 harnesses", () => {
   const manifest = loadManifest(root);
   assert.equal(manifest.schemaVersion, 1);
-  assert.equal(manifest.harnesses.length, 16);
-  assert.equal(new Set(manifest.harnesses.map((h) => h.slug)).size, 16);
+  assert.equal(manifest.harnesses.length, 23);
+  assert.equal(new Set(manifest.harnesses.map((h) => h.slug)).size, 23);
 });
 
 test("manifest includes Cursor as an unpacked Electron harness", () => {

@@ -116,6 +116,11 @@ claude-desktop-rtl-mac/
   running an older patch with the global `body *` font rule. Re-run with `--force`
   to re-inject the scoped rules:
   `./patch-live.sh --install --font Vazirmatn --force`
+- **`cp: .../app.asar: Operation not permitted` while building the RTL copy** →
+  macOS 27 App Management (`com.apple.macl`). The current script copies with
+  `ditto --noextattr`; update `patch-live.sh` if you are on an older checkout.
+  If the RTL app is stuck on a modal alert, the script now force-quits it before
+  replacing the copy.
 - **Only official models / Code tab inactive** → session too old for the
   `claude_code` scope (`session_stale_relogin` in `~/Library/Logs/Claude/main.log`).
   Fix: Sign out → Sign in (a fresh session). Note: the main chat always uses

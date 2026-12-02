@@ -51,7 +51,7 @@ open "/Applications/MiniMax Code-RTL.app"
 | `patches/rtl-inline.css` | *تولیدشده* — `rtl.css` با فونت‌های data-URI |
 | `patches/rtl-preload.cjs` | *تولیدشده* — قلاب preload |
 | `patches/assets/` | فونت Vazirmatn (Regular / Bold / Variable) + مجوز OFL |
-| `patches/scripts/build-preload.cjs.js` | تولید فایل‌های بالا |
+| `patches/scripts/build-preload.cjs` | تولید فایل‌های بالا |
 | `patches/scripts/patch-asar.mjs` | هستهٔ پچ (جراحی asar + plist + امضا) |
 | `patches/scripts/verify-asar.mjs` | بازبینی یکپارچگی خروجی |
 | `tests/fixture.html` | تست DOM جهت‌دهی (۲۱ سنجه) |

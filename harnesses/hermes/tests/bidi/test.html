@@ -1,0 +1,25 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+  body { font-family: sans-serif; }
+  .pt { unicode-bidi: plaintext; text-align: start; }
+  .nb { unicode-bidi: normal; }
+  p { width: 400px; margin: 4px; background: #eee; }
+</style></head><body>
+<p id="a" class="pt">Hello سلام</p>
+<p id="b" class="pt" dir="rtl">Hello سلام</p>
+<p id="c" class="pt nb" dir="rtl">Hello سلام</p>
+<p id="d" dir="rtl">Hello سلام</p>
+<p id="e" class="pt">Hello world</p>
+<script>
+function order(id) {
+  const el = document.getElementById(id);
+  const text = el.firstChild;
+  const r1 = document.createRange(); r1.setStart(text, 0); r1.setEnd(text, 5);
+  const r2 = document.createRange(); r2.setStart(text, 6); r2.setEnd(text, 10);
+  const h = r1.getBoundingClientRect(), s = r2.getBoundingClientRect();
+  return h.left < s.left ? 'LTR' : 'RTL';
+}
+const out = ['a_plain=' + order('a'), 'b_dirRtl+plain=' + order('b'),
+  'c_dirRtl+normal=' + order('c'), 'd_dirRtl=' + order('d'), 'e_plainEng=' + order('e')].join(' | ');
+document.title = out;
+document.body.insertAdjacentHTML('beforeend', '<div id="res">' + out + '</div>');
+</script></body></html>

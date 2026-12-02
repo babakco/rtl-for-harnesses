@@ -74,6 +74,7 @@ bundle ID و پروفایل با نسخهٔ اصلی یکسان است؛ هم‌
 ## فایل‌ها
 
 - `patch-xiaomi-mimo-rtl.sh` — نقطهٔ ورود
+- `patch_launch.py` — ساخت `launch.cjs` وصله‌شدهٔ چیدمان runtime-seed
 - `docs/reference.fa.md` — مستندات اصلی (پاکسازی‌شده)
 - `README.md` — همین راهنما
 

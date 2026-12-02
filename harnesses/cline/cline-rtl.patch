@@ -1,5 +1,5 @@
 diff --git a/apps/examples/desktop-app/scripts/package-desktop.ts b/apps/examples/desktop-app/scripts/package-desktop.ts
-index c775acb..afee205 100644
+index 4fdaa63..5692bfe 100644
 --- a/apps/examples/desktop-app/scripts/package-desktop.ts
 +++ b/apps/examples/desktop-app/scripts/package-desktop.ts
 @@ -15,7 +15,7 @@ const BOOLEAN_FLAGS = new Set(["--allow-unsigned-mac", "--skip-build"]);
@@ -12,7 +12,7 @@ index c775acb..afee205 100644
  const BUNDLE_ROOT = path.join(
  	APP_ROOT,
 diff --git a/apps/examples/desktop-app/src-tauri/tauri.conf.json b/apps/examples/desktop-app/src-tauri/tauri.conf.json
-index de23e81..462dea7 100644
+index 7e0be40..2b2dd3e 100644
 --- a/apps/examples/desktop-app/src-tauri/tauri.conf.json
 +++ b/apps/examples/desktop-app/src-tauri/tauri.conf.json
 @@ -1,8 +1,8 @@
@@ -20,7 +20,7 @@ index de23e81..462dea7 100644
  	"$schema": "https://schema.tauri.app/config/2",
 -	"productName": "Cline",
 +	"productName": "Cline RTL",
- 	"version": "0.0.45",
+ 	"version": "0.0.49",
 -	"identifier": "bot.cline.app",
 +	"identifier": "bot.cline.app.rtl",
  	"build": {
@@ -117,19 +117,19 @@ index 0000000..4970431
 +	font-family: var(--font-mono);
 +}
 diff --git a/apps/examples/desktop-app/webview/components/ui/markdown.tsx b/apps/examples/desktop-app/webview/components/ui/markdown.tsx
-index 37c5974..7ec7c2d 100644
+index 182cae5..e54b46a 100644
 --- a/apps/examples/desktop-app/webview/components/ui/markdown.tsx
 +++ b/apps/examples/desktop-app/webview/components/ui/markdown.tsx
-@@ -12,7 +12,7 @@ import type {
+@@ -13,7 +13,7 @@ import type {
  	PointerEvent,
  	ReactNode,
  } from "react";
--import { isValidElement, memo, useRef, useState } from "react";
-+import { isValidElement, memo, useEffect, useRef, useState } from "react";
+-import { isValidElement, memo, useMemo, useRef, useState } from "react";
++import { isValidElement, memo, useEffect, useMemo, useRef, useState } from "react";
  import {
  	type Components,
- 	type ExtraProps,
-@@ -20,6 +20,7 @@ import {
+ 	defaultRemarkPlugins,
+@@ -22,6 +22,7 @@ import {
  	Streamdown,
  } from "streamdown";
  import { openExternalUrl } from "@/lib/desktop-client";
@@ -137,9 +137,9 @@ index 37c5974..7ec7c2d 100644
  import { cn } from "@/lib/utils";
  import {
  	AlertDialog,
-@@ -388,15 +389,39 @@ export const MemoizedMarkdown = memo(
- 			setPendingUrl,
- 		} = useDiagramLinkTarget();
+@@ -412,15 +413,39 @@ export const MemoizedMarkdown = memo(
+ 			[chipTokens],
+ 		);
  
 +		const rootRef = useRef<HTMLDivElement>(null);
 +		useEffect(() => {
@@ -178,23 +178,23 @@ index 37c5974..7ec7c2d 100644
 +				ref={rootRef}
  			>
  				<Streamdown
- 					className={cn("cline-markdown", classNames)}
+ 					allowedTags={remarkPlugins ? chipTokenAllowedTags : undefined}
 diff --git a/apps/examples/desktop-app/webview/components/views/chat/chat-input-bar.tsx b/apps/examples/desktop-app/webview/components/views/chat/chat-input-bar.tsx
-index c652ce8..e79700a 100644
+index b351d7d..b24b5c0 100644
 --- a/apps/examples/desktop-app/webview/components/views/chat/chat-input-bar.tsx
 +++ b/apps/examples/desktop-app/webview/components/views/chat/chat-input-bar.tsx
-@@ -71,6 +71,7 @@ import {
+@@ -82,6 +82,7 @@ import {
  	VOICE_INPUT_SETTINGS_CHANGED_EVENT,
  } from "@/lib/provider-model-catalog";
  import type { ProviderModel } from "@/lib/provider-schema";
 +import { containsPersian } from "@/lib/rtl";
  import { startStreamingTranscription } from "@/lib/streaming-transcription";
  import { cn } from "@/lib/utils";
- import { PullRequestBar } from "./pull-request-bar";
-@@ -1245,6 +1246,8 @@ function ChatInputBarImpl({
- 							}
+ import { LOCAL_WORKSPACE_ENVIRONMENT_ID } from "@/lib/workspace-paths";
+@@ -1360,6 +1361,8 @@ function ChatInputBarImpl({
  							aria-expanded={slashOpen || mentionOpen}
  							aria-haspopup="listbox"
+ 							highlights={composerHighlights}
 +							className="cline-rtl-composer"
 +							dir={containsPersian(promptInput) ? "rtl" : "ltr"}
  							variant={variant}

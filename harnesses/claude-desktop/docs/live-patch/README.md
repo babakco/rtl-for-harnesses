@@ -259,6 +259,7 @@ rm -rf ~/Applications/Claude.app.pre-rtl-backup
 | **صفحهٔ سفید بعد از پچ** | نشست کهنه یا مشکل یک‌بارهٔ Keychain | اپ را ببندید و باز کنید؛ اگر ماند، یک‌بار ورود مجدد |
 | **سؤال Keychain** | امضای جدید | تأیید کنید (یک‌باره) |
 | **اپ بعد از آپدیت RTL نیست** | آپدیت پچ را پاک کرده | بند ۶ را اجرا کنید |
+| **`cp: .../app.asar: Operation not permitted`** | macOS 27 App Management (`com.apple.macl`) | نسخهٔ فعلی اسکریپت از `ditto --noextattr` استفاده می‌کند؛ اگر اپ روی alert گیر کرده، اسکریپت قبل از جایگزینی آن را force-quit می‌کند |
 | **«Neither asar nor npx found»** | Node نصب نیست | `brew install node` |
 | **«Claude.app is not writable»** | مالکیت root | `sudo chown -R $(whoami):staff /Applications/Claude.app` |
 

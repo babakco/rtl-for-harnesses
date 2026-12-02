@@ -145,7 +145,7 @@ Cursor اعمال شد؛ هارنس‌های قدیمی‌تر که هنوز `fl
 | bundle id | `com.freebuff.desktop.rtl` |
 | codesign | `ok` |
 | `./rtl-harness verify freebuff` | `ok` |
-| `./rtl-harness test freebuff` | ۴/۴ آزمون asar pass؛ ۲۶ تست جهت در حضور jsdom pass، در این محیط jsdom نصب نبود و SKIP شد |
+| `./rtl-harness test freebuff` | ۳۰/۳۰ pass |
 | launch | پنجرهٔ hosted باز شد (renderer با `freebuff-host-version=0.0.204`) |
 | runtime عنوان‌های فارسی | `dir=rtl`، `text-align=right`، `font-family` با Vazirmatn در ابتدا |
 | runtime ورودی چت | تایپ واقعی با `webContents.insertText` → `ceDir=rtl`، `ceAlign=right`، `ceFont=Vazirmatn` |
@@ -167,6 +167,54 @@ build تمیز دوباره گرفته شد؛ هیچ probe‌ای در خروج�
 
 `lastVerifiedVersion` برای Freebuff در manifest به `0.0.204` به‌روزرسانی شد.
 
+## ۴هـ. DeepSeek Harness smoke build (تأییدشده)
+
+| مرحله | نتیجه |
+|---|---|
+| source | `/Applications/DeepSeek Harness.app` — نسخهٔ `0.2.2-rc.1` |
+| command | `./rtl-harness build deepseek-harness --yes` |
+| output | `/Applications/DeepSeek Harness-RTL.app` — نسخهٔ `0.2.2-rc.1` |
+| bundle id | `com.deepseek.dsh.rtl` |
+| helper bundles | ۴ helper به نام `DeepSeek Harness-RTL Helper` تغییر نام یافت |
+| asar header sha256 | `3a9ebf112a83a325bdea1ed47145def7e2fb8f5be0af23f66103bc1952f32734` |
+| codesign | `ok` (ad-hoc با entitlements اصلی JIT) |
+| `./rtl-harness verify deepseek-harness` | `ok` |
+| launch | برنامه باز شد؛ پروسهٔ main، GPU، network و renderer زنده ماندند و هیچ crash report ثبت نشد |
+| خودآپدیت RTL | خاموش (اسکریپت هارنس) |
+
+`testedVersion` این هارنس `0.2.1-rc.3` است و نسخهٔ نصب‌شده `0.2.2-rc.1`؛ یعنی
+`detect` وضعیت `version-drift` نشان می‌دهد. build و verify روی نسخهٔ جدید پاس
+شد، بنابراین `lastVerifiedVersion` در manifest به `0.2.2-rc.1` به‌روزرسانی شد.
+`testedVersion` دست‌نخورده ماند چون مرجع آن مستندات پروژهٔ منبع است، نه میزبان.
+تأیید بصری RTL در رابط این نسخه انجام نشده است.
+
+## ۴و. Antigravity 2.32.1 smoke build + region bypass (تأییدشده)
+
+تاریخ: ۲۰۲۶-۱۱-۱۷ | میزبان: macOS arm64 | منبع: `/Applications/Antigravity.app` نسخهٔ `2.32.1`
+
+| مرحله | نتیجه |
+|---|---|
+| `./rtl-harness build antigravity --yes` | pass (۸ مرحله) |
+| output | `/Applications/Antigravity RTL.app` — نسخهٔ `2.32.1` |
+| bundle id | `com.google.antigravity.rtl` |
+| helper bundles | ۴ helper به `Antigravity RTL Helper` تغییر نام یافت |
+| RTL hook | یک مارکر در `dist/preload.js`؛ `[rtl] boot ok flipped=0` در کنسول رندرر |
+| region bypass | `hasValidAuth=true` در `language_server` (arm64، offset `0x25d2cd0`) |
+| امضای باینری | ad-hoc با entitlement `com.apple.security.cs.allow-jit` |
+| `codesign --verify --deep --strict` | ok |
+| `./rtl-harness verify antigravity` | ok |
+| اجرای واقعی | main/GPU/renderer زنده؛ `language_server` زنده؛ `get_auth_status valid=true`؛ `Auth succeeded`؛ بدون `SIGKILL` |
+| خودآپدیت RTL | خاموش (`dist/updater.js`: `startAutoUpdateChecks` و `checkForUpdates` no-op) |
+| برنامهٔ اصلی | دست‌نخورده؛ امضای Google LLC و `codesign --verify` سالم |
+
+نکتهٔ مهم: `codesign --deep` فایل‌های `Contents/Resources/bin` را امضا نمی‌کند.
+بار اول باینری پچ‌شده با امضای کهنهٔ گوگل ماند و macOS هنگام اجرای صفحهٔ
+تغییرکرده آن را با `SIGKILL` کشت. اسکریپت حالا اول خود `language_server` را
+(با entitlement استخراج‌شده) و بعد کل باندل را امضا می‌کند.
+
+محدودیت: ورود با یک اکانت کاملاً جدید تست نشده؛ شواهد از نشست موجود روی همین
+میزبان است.
+
 ## ۵. تست‌های خود هارنس‌ها
 
 | هارنس | شمار تست | نتیجه |
@@ -174,7 +222,7 @@ build تمیز دوباره گرفته شد؛ هیچ probe‌ای در خروج�
 | `zcode` | ۹ | pass |
 | `freebuff` | ۳۰ | pass (۲۶ قاعدهٔ جهت + ۴ آزمون asar) |
 | `codex` | ۸۲ | pass |
-| `antigravity` | ۱۹ | pass |
+| `antigravity` | ۲۳ | pass (۱۹ تست RTL + ۴ تست پچ منطقه، ۲۰۲۶-۱۱-۱۷) |
 | `cursor` | ۶ | pass |
 | `zed` | — | اجرا نشد: `cargo` نصب نیست |
 | سایر هارنس‌ها | — | تست خودکار در این مخزن ثبت نشده |
