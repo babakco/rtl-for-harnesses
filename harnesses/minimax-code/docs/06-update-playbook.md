@@ -137,6 +137,7 @@ function ls(pp){const n=pp.split("/").filter(Boolean).reduce((a,s)=>a.files?a.fi
 بعد از هر آپدیت، نسخهٔ هدف را در جدول «نسخهٔ هدف» در `README.md` به‌روزرسانی
 کنید و در `docs/03-work-report.md` یک ردیف جدید اضافه کنید تا تاریخچهٔ
 تغییرات پچ ثبت شود.
+
 ---
 
 توسعه‌دهنده: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)

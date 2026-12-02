@@ -216,6 +216,7 @@ rm -rf ~/Library/Application\ Support/"MiniMax Code-RTL"
 ```
 
 توجه: این کار **نشست/کوکی‌ها** را پاک می‌کند و باید دوباره وارد حساب شوید.
+
 ---
 
 توسعه‌دهنده: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)

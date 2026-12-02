@@ -21,9 +21,9 @@
 
 ---
 
-## ۲) معماری خود MiniMax Code (نسخهٔ ۳.۱.۴)
+## ۲) معماری خود MiniMax Code (نسخهٔ ۳.۱.۲۱)
 
-MiniMax Code یک اپ **Electron 42.8.0** (Chromium 148) با این ساختار است:
+MiniMax Code یک اپ **Electron 42.11.16** (Chromium 148) با این ساختار است:
 
 ```
 MiniMax Code.app/Contents/
@@ -34,7 +34,7 @@ MiniMax Code.app/Contents/
 │   ├── MiniMax Code Helper.app      (+ GPU / Plugin / Renderer)
 │   └── …
 └── Resources/
-    ├── app.asar                    ← ۴۱۵MB، ۳۱٬۹۹۹ فایل، ۴۳۶ فایل unpacked
+    ├── app.asar                    ← ۴۰۴MB، ۲۸٬۰۰۰ فایل، ۵۸۶ فایل unpacked
     ├── app.asar.unpacked/          ← فقط باینری‌های native (node-pty، better-sqlite3، …)
     └── app-update.yml              ← تنظیمات electron-updater
 ```
@@ -102,11 +102,11 @@ out/
 
 سه مانع جدی:
 
-1. **integrity هر فایل.** هر ۳۱٬۹۹۹ فایل داخل asar یک رکورد
+1. **integrity هر فایل.** هر ۲۸٬۰۰۰ فایل داخل asar یک رکورد
    `integrity: {algorithm, hash, blockSize: 4194304, blocks[]}` دارد.
    ابزار `@electron/asar` چنین بلوکی تولید نمی‌کند ⇒ repack ساده اپ را از کار
    می‌اندازد.
-2. **۴۳۶ فایل `unpacked`** در `app.asar.unpacked` (باینری‌های native و
+2. **۵۸۶ فایل `unpacked`** در `app.asar.unpacked` (باینری‌های native و
    workerهای جدا). repack ساده این پرچم‌ها را از بین می‌برد.
 3. **حجم.** ۴۰۰MB دادهٔ باینری که باید دست‌نخورده بماند.
 
@@ -179,6 +179,7 @@ dirOf(text):
 
 استثناها: `pre`، کانتینرهای کد، KaTeX، mermaid، ترمینال (xterm)، svg/canvas،
 و هر عنصری با کلاس `.minimax-rtl-skip`.
+
 ---
 
 توسعه‌دهنده: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)

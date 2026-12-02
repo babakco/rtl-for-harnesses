@@ -27,6 +27,7 @@ codesign -d --entitlements :- /Applications/ChatGPT.app | head -20
 - مجموعهٔ `entitlement`: کجا نگاه کنی: `codesign -d --entitlements :-` و توابع `stripEntitlements` و `prepareEntitlements` در `tools/sign.mjs`. چه می‌شکند: اگر بالادست کلید محدودشدهٔ جدید بیاورد، `amfid` با `not valid: "The file is adhoc signed but contains restricted entitlements"` و خروج `137` می‌کشد؛ حداقل فعلی حذف `com.apple.application-identifier` و `com.apple.developer.team-identifier` و `keychain-access-groups` و `com.apple.developer.aps-environment` و نگه‌داشتن همهٔ `com.apple.security.*` و افزودن `com.apple.security.cs.disable-library-validation` با `--options runtime` و نتیجهٔ `flags=0x10002(adhoc,runtime)` است.
 - فهرست `unpack`: کجا نگاه کنی: `find .../Contents/Resources/app.asar.unpacked -type f` و `deriveUnpackGlobs` در `tools/repack.mjs`. چه می‌شکند: اگر خانوادهٔ `native` جدیدی جز `better-sqlite3` و `node-pty` و `objc-js` و `@worklouder` بیاید و هاردکد شده باشد، اپ بالا نمی‌آید؛ عبارت باید هر بار به شکل `**/{...}` ساخته شود و `verifyRepackInvariant` پرچم `unpacked` را بایت‌به‌بایت می‌سنجد.
 - نشان و ترتیب مُهر: کجا نگاه کنی: `MARKER="Contents/.codex-rtl-patch.json"` در `patch-codex-rtl.sh` و تست‌های `tests/sign-order.test.mjs`. چه می‌شکند: اگر نشان بعد از `codesign` نوشته شود، مُهر می‌شکند؛ ترتیب درست `asarHeaderHash` سپس `updateAsarHash` سپس `patchFrameworkIntegritySlot` سپس نوشتن نشان سپس `codesign --force --deep --options runtime --sign -` سپس `codesign --verify --deep --strict` است.
+
 ---
 
-توسعه‌دهنده: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)
+Developer: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)

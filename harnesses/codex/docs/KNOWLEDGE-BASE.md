@@ -18,7 +18,7 @@
 
 ## Entitlements
 
-خروجی `codesign -d --entitlements :-` گرفته می‌شود، بعد با `stripEntitlements` و `prepareEntitlements` در `tools/sign.mjs` پنج کلید `com.apple.application-identifier` و `com.apple.developer.team-identifier` و `keychain-access-groups` و `com.apple.developer.aps-environment` و `com.apple.developer.usernotifications.communication` حذف می‌شوند و همهٔ `com.apple.security.*` نگه داشته می‌شوند و `com.apple.security.cs.disable-library-validation` افزوده می‌شود. امضا با `codesign --force --deep --options runtime --sign -` است و راستی‌آزمایی نهایی `codesign --verify --deep --strict` است. نتیجهٔ نهایی `flags=0x10002(adhoc,runtime)` با `Signature=adhoc` است.
+خروجی `codesign -d --entitlements :-` گرفته می‌شود، بعد با `stripEntitlements` و `prepareEntitlements` در `tools/sign.mjs` شش کلید `com.apple.application-identifier` و `com.apple.developer.team-identifier` و `keychain-access-groups` و `com.apple.developer.aps-environment` و `com.apple.developer.usernotifications.communication` و `com.apple.developer.associated-domains` حذف می‌شوند و همهٔ `com.apple.security.*` نگه داشته می‌شوند و `com.apple.security.cs.disable-library-validation` افزوده می‌شود. امضا با `codesign --force --deep --options runtime --sign -` است و راستی‌آزمایی نهایی `codesign --verify --deep --strict` است. نتیجهٔ نهایی `flags=0x10002(adhoc,runtime)` با `Signature=adhoc` است.
 
 چرا این کلید لازم است: امضاهای `adhoc` هر باینری را تیم جداگانه می‌کنند، پس بدون آن فریمورک با خطای `mapping process and mapped file (non-platform) have different Team IDs` و خروج `134` بارگذاری نمی‌شود؛ بالادست چون همهٔ اجزا تیم `2DC432GLL2` را دارند به این کلید نیاز نداشت؛ اثر آن با `--deep` سراسری است. نشانهٔ خرابی `amfid` متفاوت است: گزارش `not valid: "The file is adhoc signed but contains restricted entitlements"` در `log` و مرگ خاموش با خروج `137` و بدون پنجره، در حالی که `codesign --verify --deep --strict` ممکن است همچنان `valid on disk` بدهد. پس `verify` به‌تنهایی کافی نیست.
 
@@ -27,6 +27,7 @@
 اگر `repack` بدون `glob` انجام شود، ماژول‌های `native` داخل `asar` می‌روند و اپ بالا نمی‌آید. `glob`ها باید در ران‌تایم از خروجی `find .../Contents/Resources/app.asar.unpacked -type f` با `deriveUnpackGlobs` ساخته شوند و هرگز هاردکد نباشند. در حال حاضر چهار خانواده دیده می‌شوند: `better-sqlite3` و `node-pty` و `objc-js` و `@worklouder`. عبارت نهایی به شکل `**/{...}` به `npx --yes @electron/asar pack --unpack` داده می‌شود چون تطبیق در `asar` روی مسیر مطلق با `matchBase` انجام می‌شود و `glob` نسبی تنها چیزی را جدا نمی‌کند.
 
 `verifyRepackInvariant` سه شرط را می‌سنجد: مجموعهٔ مسیرها جز دو ورودی جدید `/webview/assets/codex-rtl.js` و `/webview/assets/codex-rtl.css` یکسان بماند، پرچم `unpacked` بایت‌به‌بایت یکسان بماند و اندازهٔ هر مسیر دیگر جز رشد دقیق دو `HTML` به اندازهٔ `injectionByteLength()` یعنی `158` بایت تغییر نکند. رفتار زندهٔ تأییدشده با همین زنجیره به‌دست آمد: رندرر اصلی `app://-/index.html` و اورلی و `detached` هر سه `dataset.codexRtl="1"`، پاراگراف فارسی `dir rtl`، پاراگراف خالص انگلیسی `ltr`، `pre` فارسی `ltr` با `monospace`، پاراگراف فارسی با `code` درون‌خطی به‌صورت پاراگراف `rtl` و `code` به‌صورت `ltr`، فونت `p` شامل `Vazirmatn` و کد غیر `Vazirmatn`.
+
 ---
 
-توسعه‌دهنده: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)
+Developer: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)

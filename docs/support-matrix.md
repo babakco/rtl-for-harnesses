@@ -7,7 +7,7 @@
 | # | هارنس | slug | برنامهٔ اصلی | خروجی | روش | نسخهٔ مستند | پروفایل | ریسک |
 |---|---|---|---|---|---|---|---|---|
 | 1 | DeepSeek Harness | `deepseek-harness` | `/Applications/DeepSeek Harness.app` | `/Applications/DeepSeek Harness-RTL.app` | `electron-asar` | `0.2.1-rc.2` | مشترک (`~/.dsh`) | متوسط |
-| 2 | MiniMax Code | `minimax-code` | `/Applications/MiniMax Code.app` | `/Applications/MiniMax Code-RTL.app` | `electron-asar-preload` | `3.1.4` | جدا | کم |
+| 2 | MiniMax Code | `minimax-code` | `/Applications/MiniMax Code.app` | `/Applications/MiniMax Code-RTL.app` | `electron-asar-preload` | `3.1.21` | جدا | کم |
 | 3 | OpenCode | `opencode` | `/Applications/OpenCode.app` | `/Applications/OpenCode-RTL.app` | `electron-asar` | `2.0.32` | مشترک | متوسط |
 | 4 | WorkBuddy AI | `workbuddy-ai` | `/Applications/WorkBuddy AI.app` | `/Applications/WorkBuddy AI RTL.app` | `electron-asar-surgical` | `5.8.4` | مشترک | متوسط |
 | 5 | ZCode | `zcode` | `/Applications/ZCode.app` | `/Applications/ZCode-RTL.app` | `electron-asar` | `3.16.2` | مشترک | متوسط |

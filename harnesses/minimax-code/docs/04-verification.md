@@ -160,12 +160,13 @@ Chromium واقعی منتقل شد (بخش ۴) — که همان فایل‌ه�
 ```json
 {
   "patch": "minimax-rtl",
-  "patchedAt": "2026-10-20T08:24:03.460Z",
-  "sourceVersion": "3.1.4",
+  "patchedAt": "2026-12-02T09:56:51.651Z",
+  "sourceVersion": "3.1.21",
   "displayName": "MiniMax Code-RTL",
   "files": { "modified": [...], "added": [...] }
 }
 ```
+
 ---
 
 توسعه‌دهنده: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)

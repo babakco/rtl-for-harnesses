@@ -23,6 +23,7 @@ import process from 'node:process';
 
 import { readAsar, closeAsar, readEntry, findEntry, walkEntries, headerDigestFromJson } from '../src/asar.mjs';
 import { RTL_CSS, RTL_JS, RTL_FONT, MARKER } from '../src/patch-app.mjs';
+import { isIsolated, readIsolatedRoot, ISOLATION_MARKER, CHUNK_ENTRY } from '../src/isolate.mjs';
 import { readFuseWire, run, FUSE_ENABLE_ASAR_INTEGRITY } from '../src/bundle.mjs';
 
 const app = process.argv[2] || '/Applications/ZCode-RTL.app';
@@ -52,8 +53,8 @@ const pluck = (key) => {
 
 const bundleId = pluck('CFBundleIdentifier');
 const name = pluck('CFBundleName');
-check('bundle id is a distinct RTL id', /\.rtl$/.test(bundleId || ''), bundleId || '(missing)');
-check('display name is distinct', /-RTL$/.test(name || ''), name || '(missing)');
+check('bundle id is a distinct RTL id', /\.rtl(\.\d+)?$/.test(bundleId || ''), bundleId || '(missing)');
+check('display name is distinct', /-RTL(-\d+)?$/.test(name || ''), name || '(missing)');
 check('executable still resolves', fs.existsSync(path.join(app, 'Contents', 'MacOS', pluck('CFBundleExecutable') || '')));
 check('deep-link scheme moved off `zcode`', pluck('CFBundleURLTypes:0:CFBundleURLSchemes:0') !== 'zcode', pluck('CFBundleURLTypes:0:CFBundleURLSchemes:0'));
 
@@ -105,6 +106,57 @@ try {
   }
 } finally {
   closeAsar(handle);
+}
+
+/* ── profile isolation ─────────────────────────────────────────────────────
+   An isolated copy must carry the baked root and must NOT still resolve its
+   profile from the original's userData folder name. */
+let isolationRoot = null;
+{
+  const handle = readAsar(asarPath);
+  try {
+    isolationRoot = readIsolatedRoot(handle);
+  } finally {
+    closeAsar(handle);
+  }
+}
+
+const expectedRoot = path.join(process.env.HOME || '', 'Library', 'Application Support', name);
+if (isolationRoot) {
+  check('isolated: profile root is baked in', true, isolationRoot);
+  check(
+    'isolated: profile root matches the bundle name',
+    isolationRoot === expectedRoot,
+    `${isolationRoot} vs ${expectedRoot}`,
+  );
+  check(
+    'isolated: userData folder is not the original "ZCode"',
+    path.basename(isolationRoot) !== 'ZCode',
+    path.basename(isolationRoot),
+  );
+
+  const handle = readAsar(asarPath);
+  try {
+    const entry = readEntry(handle, CHUNK_ENTRY).toString('utf8');
+    /* The minified function name moves between releases (fP in 3.17.x, uR in
+       3.18.x); the signature is `function <name>(e,t={}){let r="<scheme>"`. */
+    const schemeMatch = entry.match(/function [\w$]+\(e,t=\{\}\)\{let r="([^"]+)"/);
+    const scheme = schemeMatch ? schemeMatch[1] : null;
+    check(
+      'isolated: deep-link scheme is per-copy',
+      Boolean(scheme) && scheme !== 'zcode',
+      scheme || '(not found)',
+    );
+    check(
+      'isolated: deep-link scheme matches Info.plist',
+      scheme === pluck('CFBundleURLTypes:0:CFBundleURLSchemes:0'),
+      `${scheme} vs ${pluck('CFBundleURLTypes:0:CFBundleURLSchemes:0')}`,
+    );
+  } finally {
+    closeAsar(handle);
+  }
+} else {
+  check('shared: no baked profile root (reads the original profile)', true);
 }
 
 try {

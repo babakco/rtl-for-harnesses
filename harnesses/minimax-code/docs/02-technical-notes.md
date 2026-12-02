@@ -28,7 +28,7 @@ sha256(Buffer.from(JSON.stringify(header), "utf8"))
 
 ---
 
-## ۲) fuseهای Electron (Electron 42.8.0)
+## ۲) fuseهای Electron (Electron 42.11.16)
 
 خوانده‌شده از `Electron Framework.framework/Versions/A/Electron Framework`
 (سنسور fuse با رشتهٔ `dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX`):
@@ -37,12 +37,12 @@ sha256(Buffer.from(JSON.stringify(header), "utf8"))
 | --- | --- | --- |
 | `RunAsNode` | ENABLED | — |
 | `EnableCookieEncryption` | DISABLED | — |
-| `EnableNodeOptionsEnvironmentVariable` | DISABLED | — |
-| `EnableNodeCliInspectArguments` | DISABLED | — |
+| `EnableNodeOptionsEnvironmentVariable` | ENABLED | — |
+| `EnableNodeCliInspectArguments` | ENABLED | — |
 | `EnableEmbeddedAsarIntegrityValidation` | **DISABLED** | Electron per-file integrity را چک نمی‌کند؛ با این حال پچ آن را درست می‌نویسد |
 | `OnlyLoadAppFromAsar` | DISABLED | — |
 | `LoadBrowserProcessSpecificV8Snapshot` | DISABLED | — |
-| `GrantFileProtocolExtraPrivileges` | DISABLED | — |
+| `GrantFileProtocolExtraPrivileges` | ENABLED | — |
 
 ---
 
@@ -192,6 +192,7 @@ rename را امتحان کنید، فلگ `--set-bundle-name` وجود دارد
 
 جداسازی userData (بخش ۷) همان هدف «اجرای هم‌زمان» را تأمین می‌کند، بدون
 شکستن هویت اپ.
+
 ---
 
 توسعه‌دهنده: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)

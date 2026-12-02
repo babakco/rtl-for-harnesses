@@ -27,6 +27,7 @@
 `tools/build-payload.mjs` با `buildPayload` هر دو قطعه را به ترتیب `detect` سپس `dom` داخل یک `IIFE` با `'use strict'` الحاق می‌کند که نخستین جملهٔ `init` آن `document.documentElement.dataset.codexRtl = "1"` داخل `try` است. همین هوک `codexRtl` اثبات اجرای واقعی است: در راستی‌آزمایی زنده، رندرر اصلی `app://-/index.html` و اورلی و `detached` هر سه `dataset.codexRtl="1"` را گزارش کردند؛ پاراگراف فارسی `dir rtl`، پاراگراف خالص انگلیسی بدون `dir` با محاسبهٔ `ltr`، `pre` فارسی `ltr` با `monospace`، پاراگراف فارسی با `code` درون‌خطی به‌صورت پاراگراف `rtl` و `code` به‌صورت `ltr`، فونت `p` شامل `Vazirmatn` و کد با `ui-monospace` و غیر `Vazirmatn` ماند.
 
 `tools/build-css.mjs` با `fontFaceBlock` و `buildCss` هر سه وزن `400` و `500` و `700` را به‌صورت `src:url(data:font/woff2;base64,...)` جاسازی می‌کند چون `font-src 'self' data:` مقدار `data:` را مجاز می‌داند. قانون متن فقط `font-family` است و عمداً `unicode-bidi: plaintext` ندارد، چون `plaintext` جهت را از اولین کاراکتر قوی می‌گیرد و پاراگراف فارسیِ شروع‌شونده با لاتین (مثل `OpenCode ...`) را `LTR` می‌کرد؛ جهت را صفت `dir=rtl` (که `JS` می‌گذارد) تعیین می‌کند و قانون `[dir="rtl"]{direction:rtl;text-align:right;}` آن را اجرا می‌کند. `pre,code` مقدار `direction:ltr` و `unicode-bidi:isolate` دارند و قانون `ui-monospace` آخرین قانون فونت با همان `specificity` است تا برنده شود.
+
 ---
 
-توسعه‌دهنده: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)
+Developer: **Mehdi Ravanbakhsh** — [AUTHORS.md](../../../AUTHORS.md)
